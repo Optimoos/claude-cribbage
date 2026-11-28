@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -72,6 +73,14 @@ func (s *Service) SetEmail(ctx context.Context, u *store.User, email string) err
 	}
 	if err := s.stopped(ctx, "address confirmation", email); err != nil {
 		return err
+	}
+	// Charged here, not when the new address is mailed, so a refusal never
+	// uses up the link from the current address.
+	s.init()
+	now := time.Now()
+	if !s.newAddr.Take(strconv.FormatInt(u.ID, 10), now) || !s.newAddrs.Take("", now) {
+		s.log().Warn("email not sent: too many address changes lately", "kind", "address change")
+		return ErrMailLimit
 	}
 	if u.Email == "" {
 		return s.mailVerify(ctx, u, email)

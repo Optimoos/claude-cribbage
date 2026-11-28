@@ -133,6 +133,7 @@ type SQLite struct {
 type liveGame struct {
 	rowids []int64
 	acts   []Action
+	broken bool // loaded with an error: never moved, and its rows pin the sweep
 }
 
 type writeOp struct {
@@ -294,7 +295,7 @@ func (s *SQLite) collect() error {
 	var move []straggler
 	s.lmu.Lock()
 	for id, lg := range s.live {
-		if len(lg.rowids) > 0 && lg.rowids[0] < tail-relocateSpan && len(move) < 64 {
+		if !lg.broken && len(lg.rowids) > 0 && lg.rowids[0] < tail-relocateSpan && len(move) < 64 {
 			move = append(move, straggler{lg: lg, id: id})
 		}
 	}
@@ -924,6 +925,9 @@ func (s *SQLite) CommitGame(ctx context.Context, id string, g *Game, acts []Acti
 	if lg == nil {
 		return fmt.Errorf("game %s: %w (not created or loaded by this store)", id, ErrNotFound)
 	}
+	if lg.broken {
+		return fmt.Errorf("game %s: its stored rows are broken", id)
+	}
 	// The owner commits sequentially, so lg cannot change until we return.
 	for i, a := range acts {
 		if want := uint32(len(lg.acts) + i + 1); a.Seq != want {
@@ -1032,7 +1036,9 @@ func scanGame(row scanner) (Game, []byte, error) {
 }
 
 // LoadUnfinished returns every waiting or active game with its actions and
-// prepares the store to accept commits for them.
+// prepares the store to accept commits for them. A game whose rows are
+// broken comes back with Err set, so the others still load; its action
+// rows are kept until someone repairs or finishes it.
 func (s *SQLite) LoadUnfinished(ctx context.Context) ([]GameWithActions, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT `+gameCols+` FROM games WHERE status != ?`, StatusFinished)
 	if err != nil {
@@ -1042,12 +1048,12 @@ func (s *SQLite) LoadUnfinished(ctx context.Context) ([]GameWithActions, error) 
 	index := map[string]int{}
 	for rows.Next() {
 		g, _, err := scanGame(rows)
-		if err != nil {
+		if err != nil && g.ID == "" {
 			rows.Close()
-			return nil, err
+			return nil, err // no ID, so nothing to keep its rows by
 		}
 		index[g.ID] = len(out)
-		out = append(out, GameWithActions{Game: g})
+		out = append(out, GameWithActions{Game: g, Err: err})
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -1056,7 +1062,7 @@ func (s *SQLite) LoadUnfinished(ctx context.Context) ([]GameWithActions, error) 
 
 	live := make(map[string]*liveGame, len(out))
 	for _, g := range out {
-		live[g.Game.ID] = &liveGame{}
+		live[g.Game.ID] = &liveGame{broken: g.Err != nil}
 	}
 	rows, err = s.db.QueryContext(ctx, `SELECT id, game_id, seq, seat, kind, card0, card1 FROM action_log ORDER BY id`)
 	if err != nil {
@@ -1076,15 +1082,27 @@ func (s *SQLite) LoadUnfinished(ctx context.Context) ([]GameWithActions, error) 
 		if !ok {
 			continue
 		}
+		lg := live[id]
+		lg.rowids = append(lg.rowids, rid)
+		if lg.broken {
+			continue
+		}
 		if want := uint32(len(out[i].Actions) + 1); a.Seq != want {
-			return nil, fmt.Errorf("game %s: action log has seq %d, want %d", id, a.Seq, want)
+			out[i].Err = fmt.Errorf("action log has seq %d, want %d", a.Seq, want)
+			lg.broken = true
+			continue
 		}
 		out[i].Actions = append(out[i].Actions, a)
-		live[id].rowids = append(live[id].rowids, rid)
-		live[id].acts = append(live[id].acts, a)
+		lg.acts = append(lg.acts, a)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	for i := range out {
+		if out[i].Err != nil {
+			out[i].Actions = nil
+			live[out[i].Game.ID].acts = nil
+		}
 	}
 	s.lmu.Lock()
 	for id, lg := range live {

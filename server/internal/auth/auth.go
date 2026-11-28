@@ -89,6 +89,9 @@ type Service struct {
 	mailLimit *ratelimit.Limiter // emails per user
 	rcptLimit *ratelimit.Limiter // emails per mailbox (mail.Mailbox)
 	regLimit  *ratelimit.Limiter // new-account emails, from everyone
+	regFrom   *ratelimit.Limiter // new-account emails, per client address
+	newAddr   *ratelimit.Limiter // address changes per user (mail to an unproven address)
+	newAddrs  *ratelimit.Limiter // address changes, from everyone
 	badCodes  *ratelimit.Limiter // wrong codes per account
 
 	mu         sync.Mutex
@@ -109,9 +112,18 @@ func (s *Service) init() {
 		s.rcptLimit = ratelimit.New(20, 5*time.Minute)
 		// A new-account code mails an address nobody has shown is theirs, so
 		// it is how a stranger could use the server to send email. However
-		// many addresses they come from, it sends 20, then one every 15
-		// minutes.
-		s.regLimit = ratelimit.New(20, 15*time.Minute)
+		// many addresses they come from, it sends 20, then one every 5
+		// minutes. Each client address gets 4 (a family signing up from one
+		// house; resends and typos count too), then one an hour, so emptying the shared bucket takes about
+		// 12 addresses working together, not one.
+		s.regLimit = ratelimit.New(20, 5*time.Minute)
+		s.regFrom = ratelimit.New(4, time.Hour)
+		// An address change also mails an address nobody has shown is theirs.
+		// Each account gets 3, then one every 8 hours, and all accounts
+		// together 20, then one every 15 minutes: a bucket of its own, so
+		// changes cannot hold up new accounts, nor one account everyone's.
+		s.newAddr = ratelimit.New(3, 8*time.Hour)
+		s.newAddrs = ratelimit.New(20, 15*time.Minute)
 		// Ten wrong codes per account, then one an hour: with 8-digit codes,
 		// guessing one would take about 10^8 / 2 / 24 / 365 = 5000 years.
 		s.badCodes = ratelimit.New(10, time.Hour)

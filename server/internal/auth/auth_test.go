@@ -81,7 +81,7 @@ func newService(t *testing.T) (*Service, *mailbox) {
 func register(t *testing.T, s *Service, mb *mailbox, user, email string) *Result {
 	t.Helper()
 	ctx := context.Background()
-	ch, _ := s.NewChallenge()
+	ch, _ := s.NewChallenge("")
 	if _, err := s.RequestSignIn(ctx, ch, email); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func register(t *testing.T, s *Service, mb *mailbox, user, email string) *Result
 func TestNewAccountAndSignIn(t *testing.T) {
 	ctx := context.Background()
 	s, mb := newService(t)
-	ch, _ := s.NewChallenge()
+	ch, _ := s.NewChallenge("")
 	if _, err := s.RequestSignIn(ctx, ch, "alice@example.com"); err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestNewAccountAndSignIn(t *testing.T) {
 	}
 
 	// Sign in by username: a code, and a link that works instead.
-	ch, _ = s.NewChallenge()
+	ch, _ = s.NewChallenge("")
 	if _, err := s.RequestSignIn(ctx, ch, "Alice"); err != nil {
 		t.Fatal(err)
 	}
@@ -149,10 +149,10 @@ func TestSignInCodeResent(t *testing.T) {
 	ctx := context.Background()
 	s, mb := newService(t)
 	register(t, s, mb, "alice", "alice@example.com")
-	ch1, _ := s.NewChallenge()
+	ch1, _ := s.NewChallenge("")
 	s.RequestSignIn(ctx, ch1, "alice")
 	first := codes(mb.last(t).body)[0]
-	ch2, _ := s.NewChallenge()
+	ch2, _ := s.NewChallenge("")
 	s.RequestSignIn(ctx, ch2, "alice@EXAMPLE.com")
 	if again := codes(mb.last(t).body)[0]; again != first {
 		t.Fatalf("second email has %s, first %s", again, first)
@@ -176,7 +176,7 @@ func TestSignInUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"nobody", "not-an-address@", "robot", "", "x y"} {
-		ch, err := s.NewChallenge()
+		ch, err := s.NewChallenge("")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -200,7 +200,7 @@ func TestSharedAddress(t *testing.T) {
 	a := register(t, s, mb, "grandma", "family@example.com")
 	b := register(t, s, mb, "grandpa", "Family@Example.com")
 	n := mb.count()
-	ch, _ := s.NewChallenge()
+	ch, _ := s.NewChallenge("")
 	s.RequestSignIn(ctx, ch, "family@example.com")
 	if mb.count() != n+1 {
 		t.Fatalf("%d emails for a shared address", mb.count()-n)
@@ -218,7 +218,7 @@ func TestSharedAddress(t *testing.T) {
 	_ = a
 
 	// The third code makes another account with the address.
-	ch, _ = s.NewChallenge()
+	ch, _ = s.NewChallenge("")
 	s.RequestSignIn(ctx, ch, "family@example.com")
 	cs = codes(mb.last(t).body)
 	var needs *NeedsUsername
@@ -242,7 +242,7 @@ func TestNewAccountByEmail(t *testing.T) {
 	register(t, s, mb, "taken", "someone@example.com")
 	n := mb.count()
 
-	ch, _ := s.NewChallenge()
+	ch, _ := s.NewChallenge("")
 	if found, err := s.RequestSignIn(ctx, ch, " New@Example.com "); err != nil || found != 0 {
 		t.Fatalf("RequestSignIn: %d, %v", found, err)
 	}
@@ -255,7 +255,7 @@ func TestNewAccountByEmail(t *testing.T) {
 		t.Fatalf("new-account email to %s: %q", m.to, m.body)
 	}
 	// Asked again soon: the same code, so the first email still works.
-	ch2, _ := s.NewChallenge()
+	ch2, _ := s.NewChallenge("")
 	s.RequestSignIn(ctx, ch2, "new@example.com")
 	if codes(mb.last(t).body)[0] != cs[0] {
 		t.Fatal("a second email changed the code")
@@ -285,7 +285,7 @@ func TestNewAccountByEmail(t *testing.T) {
 		t.Fatalf("link after the code: %v", err)
 	}
 	// Next time, the address signs in to its account.
-	ch, _ = s.NewChallenge()
+	ch, _ = s.NewChallenge("")
 	if found, _ := s.RequestSignIn(ctx, ch, "new@example.com"); found != 1 {
 		t.Fatalf("found %d accounts", found)
 	}
@@ -294,7 +294,7 @@ func TestNewAccountByEmail(t *testing.T) {
 func TestNewAccountByLink(t *testing.T) {
 	ctx := context.Background()
 	s, mb := newService(t)
-	ch, _ := s.NewChallenge()
+	ch, _ := s.NewChallenge("")
 	s.RequestSignIn(ctx, ch, "linky@example.com")
 	link := links(mb.last(t).body, "signin")[0]
 	var needs *NeedsUsername
@@ -316,7 +316,7 @@ func TestNewAccountCodeLimit(t *testing.T) {
 	ctx := context.Background()
 	s, mb := newService(t)
 	for i := 0; i < 25; i++ {
-		ch, _ := s.NewChallenge()
+		ch, _ := s.NewChallenge("")
 		s.RequestSignIn(ctx, ch, fmt.Sprintf("person%d@example.com", i))
 	}
 	if mb.count() != 20 {
@@ -324,11 +324,31 @@ func TestNewAccountCodeLimit(t *testing.T) {
 	}
 }
 
+// One client address cannot use up everyone's new-account emails.
+func TestNewAccountCodeLimitPerAddress(t *testing.T) {
+	ctx := context.Background()
+	s, mb := newService(t)
+	ask := func(from string, i int) {
+		ch, _ := s.NewChallenge(from)
+		s.RequestSignIn(ctx, ch, fmt.Sprintf("%s-%d@example.com", from, i))
+	}
+	for i := 0; i < 10; i++ {
+		ask("203.0.113.1", i)
+	}
+	if mb.count() != 4 {
+		t.Fatalf("%d new-account emails from one address, want 4", mb.count())
+	}
+	ask("198.51.100.7", 0)
+	if mb.count() != 5 {
+		t.Fatal("another address was refused")
+	}
+}
+
 func TestWrongCodes(t *testing.T) {
 	ctx := context.Background()
 	s, mb := newService(t)
 	register(t, s, mb, "alice", "alice@example.com")
-	ch, _ := s.NewChallenge()
+	ch, _ := s.NewChallenge("")
 	s.RequestSignIn(ctx, ch, "alice")
 	code := codes(mb.last(t).body)[0]
 	wrong := "00000000"
@@ -348,12 +368,12 @@ func TestWrongCodes(t *testing.T) {
 	}
 	// The account's limit spans challenges: after ten wrong codes in all,
 	// even the right one is refused for a while. The link still works.
-	ch2, _ := s.NewChallenge()
+	ch2, _ := s.NewChallenge("")
 	s.RequestSignIn(ctx, ch2, "alice")
 	for i := 0; i < 5; i++ {
 		s.EnterCode(ctx, ch2, wrong, "", "")
 	}
-	ch3, _ := s.NewChallenge()
+	ch3, _ := s.NewChallenge("")
 	s.RequestSignIn(ctx, ch3, "alice")
 	body := mb.last(t).body
 	if _, err := s.EnterCode(ctx, ch3, codes(body)[0], "", ""); !errors.Is(err, ErrInvalidCredentials) {
@@ -369,7 +389,7 @@ func TestCodeForOldAddress(t *testing.T) {
 	ctx := context.Background()
 	s, mb := newService(t)
 	res := register(t, s, mb, "alice", "old@example.com")
-	ch, _ := s.NewChallenge()
+	ch, _ := s.NewChallenge("")
 	s.RequestSignIn(ctx, ch, "alice")
 	code := codes(mb.last(t).body)[0]
 	if err := s.Store.SetEmail(ctx, res.User.ID, "new@example.com"); err != nil {
@@ -419,6 +439,49 @@ func TestChangeEmail(t *testing.T) {
 	}
 	if _, _, err := s.VerifyEmail(ctx, strings.Repeat("ab", 32)); !errors.Is(err, ErrBadToken) {
 		t.Fatalf("bad token: %v", err)
+	}
+}
+
+// Address changes mail addresses nobody has shown are theirs, so they are
+// limited per account and for everyone, apart from new accounts' limit.
+func TestAddressChangeLimit(t *testing.T) {
+	ctx := context.Background()
+	s, mb := newService(t)
+	var users []*store.User
+	for i := 0; i < 8; i++ {
+		u := &store.User{Username: fmt.Sprintf("user%d", i), Nickname: "u", Email: fmt.Sprintf("u%d@example.com", i), Created: time.Now()}
+		if err := s.Store.CreateUser(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+		users = append(users, u)
+	}
+	change := func(u *store.User, n int) error {
+		return s.SetEmail(ctx, u, fmt.Sprintf("other%d-%d@example.com", u.ID, n))
+	}
+	for n := 0; n < 3; n++ {
+		if err := change(users[0], n); err != nil {
+			t.Fatalf("change %d: %v", n, err)
+		}
+	}
+	if err := change(users[0], 3); !errors.Is(err, ErrMailLimit) {
+		t.Fatalf("fourth change from one account: %v", err)
+	}
+	// 3 used; 17 more from everyone, then none.
+	ok := 0
+	for _, u := range users[1:] {
+		for n := 0; n < 3; n++ {
+			if change(u, n) == nil {
+				ok++
+			}
+		}
+	}
+	if ok != 17 {
+		t.Fatalf("%d changes from the other accounts, want 17", ok)
+	}
+	// New accounts are not held up by it.
+	ch, _ := s.NewChallenge("")
+	if _, err := s.RequestSignIn(ctx, ch, "newcomer@example.com"); err != nil || mb.last(t).to != "newcomer@example.com" {
+		t.Fatalf("new account after the changes: %v", err)
 	}
 }
 
@@ -626,11 +689,11 @@ func TestStopEmail(t *testing.T) {
 	}
 
 	n := mb.count()
-	ch, _ := s.NewChallenge()
+	ch, _ := s.NewChallenge("")
 	if found, err := s.RequestSignIn(ctx, ch, "alice"); err != nil || found != 1 {
 		t.Fatalf("sign-in to a stopped address: %d, %v", found, err)
 	}
-	ch, _ = s.NewChallenge()
+	ch, _ = s.NewChallenge("")
 	if found, err := s.RequestSignIn(ctx, ch, "Alice+cribbage@example.com"); err != nil || found != 0 {
 		t.Fatalf("new account at a stopped address's +tag variant: %d, %v", found, err)
 	}
@@ -653,7 +716,7 @@ func TestStopEmail(t *testing.T) {
 	if was, err := s.AllowEmail(ctx, "alice@example.com"); err != nil || !was {
 		t.Fatalf("AllowEmail: %v, %v", was, err)
 	}
-	ch, _ = s.NewChallenge()
+	ch, _ = s.NewChallenge("")
 	s.RequestSignIn(ctx, ch, "alice")
 	if mb.count() != n+1 || mb.last(t).to != "alice@example.com" {
 		t.Fatal("no email after AllowEmail")
@@ -665,7 +728,7 @@ func TestStopLinkHeader(t *testing.T) {
 	rec := &recordingMailer{}
 	s.Mailer = rec
 	s.StopURL = "https://api.crib.example/api/stop"
-	ch, _ := s.NewChallenge()
+	ch, _ := s.NewChallenge("")
 	if _, err := s.RequestSignIn(context.Background(), ch, "alice@example.com"); err != nil {
 		t.Fatal(err)
 	}
@@ -690,7 +753,7 @@ func TestMailboxLimit(t *testing.T) {
 		if err := s.Store.CreateUser(ctx, u); err != nil {
 			t.Fatal(err)
 		}
-		ch, _ := s.NewChallenge()
+		ch, _ := s.NewChallenge("")
 		if _, err := s.RequestSignIn(ctx, ch, u.Username); err != nil {
 			t.Fatal(err)
 		}

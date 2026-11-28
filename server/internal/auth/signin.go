@@ -47,6 +47,7 @@ type ticket struct {
 }
 
 type challenge struct {
+	from    string // the asking client's address key, or "" if not limited
 	tickets []*ticket
 	wrong   int
 	expires time.Time
@@ -106,7 +107,7 @@ func (s *Service) sweep(now time.Time) {
 }
 
 // newChallenge stores an empty challenge. Callers hold mu.
-func (s *Service) newChallenge(now time.Time) (string, *challenge, error) {
+func (s *Service) newChallenge(now time.Time, from string) (string, *challenge, error) {
 	if now.Sub(s.swept) > time.Minute || len(s.challenges) >= maxChallenges {
 		s.sweep(now)
 	}
@@ -114,7 +115,7 @@ func (s *Service) newChallenge(now time.Time) (string, *challenge, error) {
 		return "", nil, ErrMailLimit
 	}
 	id := RandomID(tokenBytes)
-	c := &challenge{expires: now.Add(s.codeTTL())}
+	c := &challenge{from: from, expires: now.Add(s.codeTTL())}
 	s.challenges[id] = c
 	return id, c, nil
 }
@@ -127,15 +128,17 @@ func (s *Service) newTicket(now time.Time, email string) *ticket {
 }
 
 // NewChallenge starts a sign-in, returning the challenge for the client;
-// RequestSignIn then finds the accounts and mails their codes.
-func (s *Service) NewChallenge() (string, error) {
+// RequestSignIn then finds the accounts and mails their codes. from keys
+// the client's address for its share of new-account emails; "" (a local
+// client) has no share to use up.
+func (s *Service) NewChallenge(from string) (string, error) {
 	if !s.MailEnabled() {
 		return "", ErrMailDisabled
 	}
 	s.init()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	id, _, err := s.newChallenge(time.Now())
+	id, _, err := s.newChallenge(time.Now(), from)
 	return id, err
 }
 
@@ -173,6 +176,7 @@ func (s *Service) RequestSignIn(ctx context.Context, challengeID, name string) (
 		s.mu.Unlock()
 		return len(users), nil // expired meanwhile
 	}
+	from := c.from
 	stale := func(t *ticket) bool {
 		return t == nil || t.used || t.expires.Sub(now) < s.codeTTL()*2/3
 	}
@@ -208,9 +212,13 @@ func (s *Service) RequestSignIn(ctx context.Context, challengeID, name string) (
 	case len(users) > 0 && len(allowed) == 0:
 		s.log().Info("email not sent: too many for this account lately", "kind", "sign-in code")
 		return len(users), nil
-	case len(users) == 0 && !s.regLimit.Take("", now):
+	case len(users) == 0 && from != "" && !s.regFrom.Take(from, now):
 		// Only a new-account code: mail to an address nobody has shown is
-		// theirs, limited for everyone together (regLimit).
+		// theirs, limited for each client address (regFrom) and for
+		// everyone together (regLimit).
+		s.log().Info("email not sent: too many new accounts from this address lately", "kind", "new-account code")
+		return 0, nil
+	case len(users) == 0 && !s.regLimit.Take("", now):
 		s.log().Warn("email not sent: too many new accounts from everyone lately", "kind", "new-account code")
 		return 0, nil
 	}
