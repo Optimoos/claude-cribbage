@@ -120,14 +120,16 @@ func (s *Server) requestSignIn(c *Conn, id uint32, name string) {
 		c.sendError(id, pb.ErrorCode_ERROR_CODE_BAD_REQUEST, "", auth.ErrMailDisabled.Error())
 		return
 	}
+	var from string
 	if limited(c) {
 		now, ip := time.Now(), addrKey(remoteIP(c.t))
 		if !s.attempts.Take(ip, now) || !s.codes.Take(ip, now) {
 			c.sendError(id, pb.ErrorCode_ERROR_CODE_RATE_LIMITED, "", "too many attempts; try again later")
 			return
 		}
+		from = ip
 	}
-	challenge, err := s.auth.NewChallenge()
+	challenge, err := s.auth.NewChallenge(from)
 	if err != nil {
 		s.sendAccountError(c, id, "sign in", err)
 		return

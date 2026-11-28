@@ -178,6 +178,9 @@ type Action struct {
 type GameWithActions struct {
 	Game    Game
 	Actions []Action
+	// Err, from LoadUnfinished, means the game's stored rows are broken:
+	// it cannot be resumed, and the store keeps its rows as they are.
+	Err error
 }
 
 // GameStore persists games. Writes for one game are issued sequentially by

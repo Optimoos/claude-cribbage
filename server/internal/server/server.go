@@ -117,11 +117,14 @@ type AuthLimits struct {
 // (Each account and address also gets few emails, and few wrong codes: see
 // the auth package.) IPv6 addresses count by their /64. A player may make
 // 60 requests at once, then 10 a second: far more than anyone clicking,
-// but it bounds a script.
+// but it bounds a script. An idle WebRTC connection holds about 300 KB
+// with one candidate a side, plus about 5 KB per candidate pair, so about
+// 600 KB from a client offering its 32: 750 of those fit under the 1 GB
+// machine's MemoryHigh=600M (docs/AUDIT_FOLLOWUP.md, 2026-11-27).
 var DefaultAuthLimits = AuthLimits{
 	AttemptsPerIP: 20, AttemptEvery: 6 * time.Second,
 	CodesPerIP: 5, CodeEvery: 5 * time.Minute,
-	ConnsPerAddr: 20, Conns: 5000, LoginWithin: 30 * time.Second, SignInWithin: 20 * time.Minute,
+	ConnsPerAddr: 20, Conns: 750, LoginWithin: 30 * time.Second, SignInWithin: 20 * time.Minute,
 	ActionsPerUser: 60, ActionEvery: 100 * time.Millisecond,
 }
 
@@ -888,7 +891,11 @@ func (s *Server) Restore(ctx context.Context) (int, error) {
 	}
 	n := 0
 	for _, rec := range recs {
-		g, err := s.restoreGame(rec)
+		err := rec.Err
+		var g *game
+		if err == nil {
+			g, err = s.restoreGame(rec)
+		}
 		if err != nil {
 			s.log.Error("cannot restore game; leaving it untouched", "game", rec.Game.ID, "err", err)
 			continue

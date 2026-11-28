@@ -164,10 +164,15 @@ then 1 every 5 minutes, and each address 20, then 1 every 5 minutes;
 addresses that differ only by a `+tag` (and, at Gmail, by dots) count as
 one, so they cannot be used to flood an inbox. A new-account code goes
 to an address nobody has yet shown is theirs, so the server sends at
-most 20 emails with only a new-account code, then 1 every 15 minutes,
-however many places the requests come from (an address with accounts
-gets a new-account code in its sign-in email, which costs nothing
-extra). The reply to "email me a code" is the same whether or not the
+most 20 emails with only a new-account code, then 1 every 5 minutes,
+however many places the requests come from, and each client address
+gets 4 of them, then 1 an hour, so one address cannot use them all up.
+Each request counts, resends and mistyped addresses included: past 4
+in an hour, someone in the same house is told "sent" and gets nothing.
+An address with accounts gets a new-account code in its sign-in email,
+which costs nothing extra. Changing an account's address also mails an
+address not yet shown, so each account gets 3 changes, then 1 every 8
+hours, and all accounts together 20, then 1 every 15 minutes. The reply to "email me a code" is the same whether or not the
 account exists, so the page cannot be used to find out who plays.
 
 **Stopping email.** Every email ends with a link (and a one-click
@@ -642,15 +647,15 @@ All built in; the numbers are in `internal/server` (`DefaultAuthLimits`,
 
 **Signing in.** Remote clients get 20 sign-in attempts (codes, links,
 passkeys), then 10 a minute; 5 emailed codes per address, then 1 every 5
-minutes, so one address cannot try many accounts; and 3 registrations,
-then 3 an hour. Wrong codes and emails are also limited per account and
-per email address, and new-account emails from everyone together (see
+minutes, so one address cannot try many accounts. Wrong codes and emails are also limited per account and
+per email address, and new-account emails per address and from everyone together (see
 "Signing in and email"). Stop links are limited to 10, then 10 a minute. IPv6 addresses count by their /64. The address is the one
 WebRTC packets come from, so it is the player's real address even if
 signaling passes through a proxy. Connections from localhost (bots on the
 server) are not limited.
 
-**Connections.** At most 20 per address and 5,000 in all; one that has
+**Connections.** At most 20 per address and 750 in all (an idle one
+holds up to about 600 KB, so 750 fit the 1 GB machine); one that has
 not signed in within 30 seconds is closed, or within 20 minutes once it
 has asked for a code (time to read the email). Messages over 64 KB are
 refused. WebRTC connection setups: 10 at once per address and 200 in all,

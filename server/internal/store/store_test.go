@@ -385,6 +385,74 @@ func TestSQLiteLogCollection(t *testing.T) {
 	}
 }
 
+// A game with a broken action log does not stop the others loading, and
+// its rows survive the sweep, relocation included.
+func TestSQLiteLoadBrokenGame(t *testing.T) {
+	defer func(i time.Duration, r int64) { gcInterval, relocateSpan = i, r }(gcInterval, relocateSpan)
+	gcInterval, relocateSpan = time.Hour, 5
+
+	path := filepath.Join(t.TempDir(), "broken.db")
+	s, err := OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := s.LoadUnfinished(ctx); err != nil {
+		t.Fatal(err)
+	}
+	commit := func(id string, seq uint32) {
+		t.Helper()
+		if err := s.CommitGame(ctx, id, nil, []Action{{Seq: seq, Action: engine.Play(engine.Card(seq))}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"bad", "good"} {
+		if err := s.CreateGame(ctx, &Game{ID: id, Status: StatusActive, Winner: -1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for seq := uint32(1); seq <= 3; seq++ {
+		commit("bad", seq)
+	}
+	for seq := uint32(1); seq <= 20; seq++ {
+		commit("good", seq)
+	}
+	s.Close()
+
+	s, err = OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.db.Exec(`DELETE FROM action_log WHERE game_id = 'bad' AND seq = 2`); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := s.LoadUnfinished(ctx)
+	if err != nil || len(loaded) != 2 {
+		t.Fatalf("load: %+v %v", loaded, err)
+	}
+	for _, g := range loaded {
+		switch {
+		case g.Game.ID == "good" && (g.Err != nil || len(g.Actions) != 20):
+			t.Fatalf("good: %d actions, %v", len(g.Actions), g.Err)
+		case g.Game.ID == "bad" && g.Err == nil:
+			t.Fatal("bad: no error")
+		}
+	}
+	if err := s.CommitGame(ctx, "bad", nil, []Action{{Seq: 1}}); err == nil {
+		t.Fatal("commit to a broken game succeeded")
+	}
+	// "bad" is far behind the tail, so relocation would move it, and its
+	// rows are the oldest, so the sweep would delete what is before them.
+	if err := s.collect(); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT count(*) FROM action_log WHERE game_id = 'bad' AND seq IN (1, 3)`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("bad game's rows after collect: %d %v", n, err)
+	}
+}
+
 // A failing write in a batch fails alone, and costs one retry transaction
 // rather than one per write in the batch.
 func TestSQLiteBatchFailure(t *testing.T) {

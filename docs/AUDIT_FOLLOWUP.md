@@ -138,7 +138,6 @@ From the three read-throughs of what was not checked:
 
 | Pri | # | Finding | Why it was left |
 |---|---|---|---|
-| 5 | 13 | One address asking for codes to made-up addresses every 5 minutes keeps the global new-account email limit (20, then one per 15 minutes) empty: newcomers are told "sent" and get nothing, and the bounces hurt the mail account (`auth/signin.go:212`). | A commented trade-off. A per-address limit low enough to stop it (under 4 an hour) also makes the fourth member of a family signing up from one house wait, silently. Owner's call. The Warn line "too many new accounts from everyone lately" is the signal to watch. |
 | 5 | | S3 versioning keeps an overwritten backup for only a day (`NoncurrentDays: 1`), and the server's role may overwrite. An intruder can replace every S3 backup, and the originals expire a day later. | A longer `NoncurrentDays`, or Object Lock, keeps deleted accounts in S3 longer, which changes the privacy page's promise. Owner's call. The README now says so. |
 | 2 | | Desktop: the workflow's `contents: write` applies to test runs too, and actions are pinned by tag, not SHA. The Windows exe's properties say Godot, not Cribbage. Release builds keep the `--autoplay` test mode (harmless: it needs the server's bot key). | Hardening and polish. |
 | 2 | | Expert tools: `pegpair` plays hands nobody chose (random padding), so its table may not match real games (it is not shipped). `rollout -seed` does not reproduce with several workers. The random-crib prior never counts nobs for a thrown jack (about 0.25 points, in a prior worth 20 hands). | Changing them changes future measurements, not the shipped bot; worth doing with the next table build. |
@@ -202,10 +201,39 @@ not worth changing while fixing, and are open to reversal:
 
 Possible later: **require a fresh sign-in to add a passkey** (an emailed code, or an existing passkey, used in the last few minutes). That stops a stolen session adding one at all, where the above only cleans up after it; it needs a step in the server and in both clients' Add passkey flow, and adds friction each time a passkey is added. Not done: the notice link and the stricter sign-out were judged enough for this server.
 
-Still to check (report §5, §7):
+Still to check (report §5, §7): see "Security follow-up, 2026-11-27" below.
+
+## Security follow-up (2026-11-27)
+
+On branch `security-audit-2`, the pri-6 and pri-4 rows left by run 1. The
+three auth and store fixes have tests, each checked to fail without its
+fix; the `Conns` change has none, and nor does the game row that fails to
+scan.
+
+| Was | Now |
+|---|---|
+| #13 / `regLimit`: one address asking every 5 minutes kept the global new-account email bucket (20, then 1 per 15 minutes) empty, so newcomers got nothing. | Owner's choice: each client address gets 4 new-account emails, then 1 an hour (`regFrom`, keyed like the other limits, IPv6 by /64; local clients have none), and the global bucket is 20, then 1 every 5 minutes. Emptying it now takes about 12 addresses working together. Cost: it counts requests, not sign-ups (a resend of the same code or a mistyped address uses one too), so past 4 requests in an hour, someone else in the same house is told "sent" and gets nothing. Resends are not exempt, since that would let one address drain the global bucket again. At most about 290 unproven new-account emails a day. Tests `TestNewAccountCodeLimitPerAddress`, `TestNewAccountCodeLimit`. |
+| Mail to unproven addresses through SetEmail and VerifyEmail was limited only per account (10, then 1 per 5 minutes) and per mailbox. | Its own buckets, charged in `SetEmail` (so a refusal never uses up the link from the current address): 3 per account, then 1 every 8 hours, and 20 from everyone, then 1 every 15 minutes. Separate from `regLimit`, so one account cannot hold up sign-ups. Test `TestAddressChangeLimit`. |
+| One bad row in `LoadUnfinished` stopped every game loading at startup. | A game with a gap in its action log (or a game row that fails to scan but still has an ID) comes back with `Err`; `Restore` logs it and leaves it untouched, and the rest load. Its action rows stay: they pin the sweep and are never relocated, and commits to it are refused. The cost: the action log stops shrinking past such a game until someone repairs or finishes it, so watch for "cannot restore game". A game row with no readable ID still stops startup. `loadInvites` is still all-or-nothing on database errors. Test `TestSQLiteLoadBrokenGame`. |
+| `maxChallenges` had no per-address share. | No change. `requestSignIn` charges the per-address `codes` limit (5, then 1 per 5 minutes) before every challenge, and a challenge lives 15 minutes, so one address holds at most about 8. Filling the 100,000-entry table takes about 12,500 IPv4 addresses, and the host has no IPv6 (below). |
+| Pri 4: is the host reachable over IPv6? | No. Checked read-only on 2026-11-27: the instance has no global IPv6 address and the name has no AAAA record (`cribbage-dns` publishes only an A record). Every per-address limit therefore costs an attacker one IPv4 address. |
+| Pri 4: memory of an idle data channel against `MemoryMax`. | About 300 KB per idle WebRTC connection with one candidate a side (RSS and Go heap; 30 goroutines), plus about 5 KB per candidate pair. Measured locally on x86-64 (the host is arm64) in a network namespace: with only loopback, 100, 400 and 1000 connections took the server's RSS from 37 MB to 79, 195 and 366 MB; with extra addresses on both sides, 200 connections cost 461, 624 and 1357 KB each at about 4, 36 and 196 pairs. The live server has one address, so a hostile client offering its 32 candidates makes about 32 pairs: about 600 KB a connection. The live host runs `MemoryHigh=600M`, `MemoryMax=700M` (the README's 1 GB override, not the unit's 1400M), so the 5000-connection pool would be OOM-killed at about 1,100 such connections, about 55 addresses at 20 each. `DefaultAuthLimits.Conns` is now 750 (about 490 MB at 600 KB); a full server still makes room by closing anonymous connections. |
+
+Left as it is, open to reversal: the per-address share is charged only
+when the address asked for has no account, so a client can tell whether
+an address has one: ask for a code for it, then for 4 of its own unused
+addresses, and count the emails that arrive. One guess an hour per IPv4
+address. The global bucket leaked the same, with noise from other people's
+sign-ups. Charging the share for every request by address (refusing only
+new-account mail) would close it, at the cost of members' sign-ins by
+address using up their house's share.
+
+Also: `deploy/README.md` no longer lists the removed "3 registrations, then
+3 an hour", and gives the new limits.
+
+Still to check:
 
 | Pri | What | Why it matters |
 |---|---|---|
-| 6 | Out-of-scope gaps the hunters noticed: `regLimit` (about 7 addresses can drain new-account mail for everyone; mail to unproven addresses via SetEmail/VerifyEmail is not counted), the auth challenge table (`maxChallenges`) has no per-address share, and one bad row in `LoadUnfinished` blocks every game at startup. | First units of an audit of `auth` and `store`. |
-| 4 | Whether the host is reachable over IPv6, and the memory of an idle data channel against `MemoryMax=1400M`. | They set how cheap the 4.0 attack was, and how many connections the pool can really hold. Do not test against the live server. |
-| 3 | The rest of the repo: `auth`, `store`, `mail`, `engine`, `players`, `deploy/`, `.github/`, `client-godot/`. | Not in this run's scope. |
+| 3 | A security audit of `auth`, `store`, `mail`, `engine`, `players`, `netkey`, `deploy/`, `.github/`, `client-godot/` (run 1 left them out of scope). Owner chose to skip it for now (2026-11-27). | Not in any run's scope yet. |
+| 2 | Memory per connection measured on the arm64 host shape (one server address, a client offering 32 public candidates), not inferred from pairs on x86. | Confirms 750 connections fit under 600 MB. |
