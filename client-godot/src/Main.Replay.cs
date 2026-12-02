@@ -118,6 +118,10 @@ public partial class Main
         if (u.Full)
         {
             gs.Restart(u);
+            if (logGame == id && u.History.Count > 0)
+            {
+                logGame = null; // the log was rebuilt: redraw it whole
+            }
         }
         else
         {

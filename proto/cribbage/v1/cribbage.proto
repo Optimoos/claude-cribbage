@@ -504,6 +504,9 @@ message GameUpdate {
   repeated Action legal = 5;
   // True when sent in response to a sync or reconnect rather than a change.
   bool full = 6;
+  // On a full update of an active game, every event so far, for the
+  // client's log. Not to be replayed: the observation is already current.
+  repeated Event history = 7;
 }
 
 enum Phase {

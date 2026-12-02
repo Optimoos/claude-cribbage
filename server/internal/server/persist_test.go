@@ -4,18 +4,22 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"math/rand"
 	"net"
 	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	"cribbage/internal/auth"
 	"cribbage/internal/botclient"
 	"cribbage/internal/client"
+	"cribbage/internal/engine"
 	"cribbage/internal/expert"
+	"cribbage/internal/protocol"
 	"cribbage/internal/protocol/pb"
 	"cribbage/internal/store"
 )
@@ -88,14 +92,17 @@ func testRestore(t *testing.T, bot string) {
 	id := a.send(t, &pb.ClientMessage{Body: &pb.ClientMessage_CreateGame{CreateGame: &pb.CreateGame{Bot: bot}}})
 	u := a.next(t, replyTo(id)).GetGameUpdate()
 	gameID := u.Game.GameId
+	events := u.Events
 	// Play into the pegging phase.
 	for i := 0; i < 4 && len(u.Legal) > 0; i++ {
 		id = a.send(t, act(gameID, u.Legal[0]))
 		u = a.next(t, replyTo(id)).GetGameUpdate()
+		events = append(events, u.Events...)
 	}
 	if u.Observation.Phase != pb.Phase_PHASE_PEGGING {
 		t.Fatalf("expected pegging, got %v", u.Observation.Phase)
 	}
+	checkHistory(t, a, gameID, events)
 	a.Close()
 	in.stop(t)
 
@@ -107,6 +114,7 @@ func testRestore(t *testing.T, bot string) {
 	}
 	c.startReading()
 	s := c.next(t, isUpdate(gameID)).GetGameUpdate()
+	checkHistory(t, c, gameID, events)
 	if s.Seq != u.Seq || !proto.Equal(s.Observation, u.Observation) || len(s.Legal) != len(u.Legal) {
 		t.Fatalf("restored state differs:\n got seq %d %v\nwant seq %d %v", s.Seq, s.Observation, u.Seq, u.Observation)
 	}
@@ -119,6 +127,23 @@ func testRestore(t *testing.T, bot string) {
 	id = c.send(t, act(gameID, s.Legal[0]))
 	if n := c.next(t, replyTo(id)).GetGameUpdate(); n == nil || n.Seq <= s.Seq {
 		t.Fatal("could not act after restore")
+	}
+}
+
+// checkHistory asks for a full update and checks that its history is the
+// latest events published so far.
+func checkHistory(t *testing.T, c *tclient, gameID string, want []*pb.Event) {
+	t.Helper()
+	want = want[max(0, len(want)-maxHistory):]
+	id := c.send(t, &pb.ClientMessage{Body: &pb.ClientMessage_SyncGame{SyncGame: &pb.SyncGame{GameId: gameID}}})
+	got := c.next(t, replyTo(id)).GetGameUpdate().GetHistory()
+	if len(want) == 0 || len(got) != len(want) {
+		t.Fatalf("history has %d events, want %d", len(got), len(want))
+	}
+	for i := range got {
+		if !proto.Equal(got[i], want[i]) {
+			t.Fatalf("history event %d: got %v, want %v", i, got[i], want[i])
+		}
 	}
 }
 
@@ -256,4 +281,35 @@ type testWriter struct{ t *testing.T }
 func (w testWriter) Write(p []byte) (int, error) {
 	w.t.Log(string(p))
 	return len(p), nil
+}
+
+// A full update's history fits in one WebRTC message as JSON, with room
+// for the rest of the update.
+func TestHistoryFitsInMessage(t *testing.T) {
+	worst := 0
+	for seed := uint64(1); seed <= 300; seed++ {
+		g := engine.NewGame(seed)
+		h := protocol.AppendEvents(nil, g.Events())
+		r := rand.New(rand.NewSource(int64(seed)))
+		for !g.Over() {
+			for p := 0; p < 2; p++ {
+				if g.ToAct(p) {
+					l := g.AppendLegal(p, nil)
+					if err := g.Apply(p, l[r.Intn(len(l))]); err != nil {
+						t.Fatal(err)
+					}
+					h = protocol.AppendEvents(h, g.Events())
+				}
+			}
+		}
+		u := &pb.ServerMessage{Body: &pb.ServerMessage_GameUpdate{GameUpdate: &pb.GameUpdate{History: h[max(0, len(h)-maxHistory):]}}}
+		b, err := protojson.MarshalOptions{EmitUnpopulated: true}.Marshal(u) // as rtc sends it
+		if err != nil {
+			t.Fatal(err)
+		}
+		worst = max(worst, len(b))
+	}
+	if worst > 48<<10 {
+		t.Fatalf("history is %d bytes as JSON; WebRTC messages are at most 64 KB", worst)
+	}
 }

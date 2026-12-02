@@ -44,6 +44,20 @@ public sealed class GameState
         V = new View();
         V.Reset(u.Game);
         V.Sync(u);
+        if (u.History.Count > 0)
+        {
+            Log.Clear();
+            foreach (var e in u.History)
+            {
+                LogEvent(u.Game, e);
+            }
+        }
+    }
+
+    void LogEvent(GameSummary g, Event e)
+    {
+        var neutral = e.Kind is EventKind.Deal or EventKind.CountReset or EventKind.CutForDeal;
+        Log.Add(new Line(Text.Describe(g, e), e.Points, e.Seat == Me, neutral));
     }
 
     // Apply replays one event onto the view, logs it, and returns what to
@@ -55,8 +69,7 @@ public sealed class GameState
         var me = Me;
         var mine = e.Seat == me;
         var fx = new Fx();
-        var neutral = e.Kind is EventKind.Deal or EventKind.CountReset or EventKind.CutForDeal;
-        Log.Add(new Line(Text.Describe(g, e), e.Points, mine, neutral));
+        LogEvent(g, e);
         if (e.Scores.Count == 2)
         {
             for (var s = 0; s < 2; s++)
