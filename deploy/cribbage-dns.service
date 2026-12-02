@@ -16,6 +16,8 @@ Type=oneshot
 Environment=CLOUDFLARE_ZONE_ID=0123456789abcdef0123456789abcdef
 Environment=CRIBBAGE_DNS_NAME=api.cribbage.example.com
 Environment=CRIBBAGE_CONF=/etc/cribbage/cribserver.conf
+# The game server restarted when public-ip changes (default cribbage).
+#Environment=CRIBBAGE_SERVICE=cribbage
 # A Cloudflare API token that may edit DNS in that zone only, mode 0600,
 # owned by root (README.md).
 LoadCredential=cloudflare-token:/etc/cribbage/cloudflare-token
