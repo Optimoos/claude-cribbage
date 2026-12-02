@@ -1,6 +1,6 @@
 // The web client end to end: sign-in by code and by emailed link, account
 // deletion by emailed link, signing out while the server is gone, and a
-// second user signing in on the same tab.
+// second user signing in on the same tab, and the game log surviving a reload.
 const { test, expect } = require('./server');
 
 const linkIn = (body, kind) => new RegExp(`(https?://\\S+#${kind}=[0-9a-f]{64})`).exec(body)[1];
@@ -152,4 +152,16 @@ test('History opened twice lists each game once', async ({ page, server }) => {
   await page.locator('#recent-games li:not(.empty-note)').focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('#history')).toBeHidden();
+});
+
+test('the game log comes back after a reload', async ({ page, server }) => {
+  await newAccount(page, server, 'hal');
+  await page.locator('#bot-picks button.pick').first().click();
+  await expect(page.locator('#my-games li.selected')).toHaveCount(1);
+  // Cut, deal and the bot's discard; then it waits for ours.
+  await expect(page.locator('#log li')).toHaveCount(3);
+  const before = await page.locator('#log li').allTextContents();
+  await page.reload();
+  await expect(page.locator('#my-games li.selected')).toHaveCount(1);
+  await expect(page.locator('#log li')).toHaveText(before);
 });

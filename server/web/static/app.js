@@ -951,6 +951,11 @@ async function replay(u) {
   if (u.full || !v) {
     v = newView(u);
     state.views.set(id, v);
+    if (u.history && u.history.length) {
+      state.logs.set(id, []);
+      for (const e of u.history) logEvent(u.game, e);
+      if (state.logShown.id === id) state.logShown.id = null; // redraw it whole
+    }
   } else {
     const events = u.events || [];
     let oppActed = false;
@@ -993,8 +998,7 @@ function applyEvent(v, e, u) {
   const g = u.game, me = g.seat, mine = e.seat === me;
   const fx = { ms: 600, scored: [], label: '', at: 'plate', sound: null, note: null };
   const k = e.kind;
-  const cls = k === 'EVENT_KIND_DEAL' ? 'hand' : ['EVENT_KIND_COUNT_RESET', 'EVENT_KIND_CUT_FOR_DEAL'].includes(k) ? '' : mine ? 'me' : 'opp';
-  pushLog(g.gameId, describe(g, e), cls, e.points);
+  logEvent(g, e);
   if (e.scores && e.scores.length === 2) {
     for (const s of [0, 1]) {
       if (e.scores[s] !== v.scores[s]) {
@@ -1179,6 +1183,12 @@ function describe(g, e) {
     case 'EVENT_KIND_EXPIRED': return 'The game expired: no moves for too long';
   }
   return e.kind;
+}
+
+function logEvent(g, e) {
+  const k = e.kind;
+  const cls = k === 'EVENT_KIND_DEAL' ? 'hand' : ['EVENT_KIND_COUNT_RESET', 'EVENT_KIND_CUT_FOR_DEAL'].includes(k) ? '' : e.seat === g.seat ? 'me' : 'opp';
+  pushLog(g.gameId, describe(g, e), cls, e.points);
 }
 
 function pushLog(id, text, cls, points) {

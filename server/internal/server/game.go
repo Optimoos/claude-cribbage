@@ -60,6 +60,7 @@ type game struct {
 	resigned bool
 	created  time.Time
 	unsaved  []store.Action // applied but not yet committed
+	history  []*pb.Event    // every event published so far, for full updates
 	dirty    bool           // header changed since the last commit
 	obs      engine.Observation
 	legal    []engine.Action
@@ -184,6 +185,7 @@ func (g *game) drop() {
 	g.obs = engine.Observation{}
 	g.legal = nil
 	g.unsaved = nil
+	g.history = nil
 	g.loaded = false
 }
 
@@ -224,15 +226,16 @@ func (g *game) restore(rec store.GameWithActions) error {
 	}
 	g.eng = nil
 	g.seq = 0
+	g.history = nil
 	if g.status == pb.GameStatus_GAME_STATUS_ACTIVE {
 		g.eng = engine.NewGame(r.Seed)
-		g.eng.SetQuiet(true)
+		g.history = protocol.AppendEvents(nil, g.eng.Events())
 		for _, a := range rec.Actions {
 			if err := g.eng.Apply(a.Seat, a.Action); err != nil {
 				return fmt.Errorf("replaying action %d (%v by seat %d): %w", a.Seq, a.Action, a.Seat, err)
 			}
+			g.history = protocol.AppendEvents(g.history, g.eng.Events())
 		}
-		g.eng.SetQuiet(false)
 		g.seq = uint32(len(rec.Actions))
 	} else if len(rec.Actions) > 0 {
 		return fmt.Errorf("waiting game has %d actions", len(rec.Actions))
@@ -536,6 +539,7 @@ func (g *game) presenceChanged(userID int64) {
 
 // publish sends each human player an update with their own observation.
 func (g *game) publish(events []*pb.Event, replies ...reply) {
+	g.history = append(g.history, events...)
 	g.updateSummary()
 	for p, s := range g.seats {
 		if s.userID == 0 {
@@ -554,6 +558,9 @@ func (g *game) updateFor(p int, events []*pb.Event, full bool) *pb.GameUpdate {
 		if g.status == pb.GameStatus_GAME_STATUS_ACTIVE {
 			g.legal = g.eng.AppendLegal(p, g.legal[:0])
 			u.Legal = protocol.ActionsToPB(g.legal)
+			if full {
+				u.History = g.history
+			}
 		}
 	}
 	return u

@@ -4076,7 +4076,10 @@ type GameUpdate struct {
 	// Legal actions for the receiving player; empty if it is not their turn.
 	Legal []*Action `protobuf:"bytes,5,rep,name=legal,proto3" json:"legal,omitempty"`
 	// True when sent in response to a sync or reconnect rather than a change.
-	Full          bool `protobuf:"varint,6,opt,name=full,proto3" json:"full,omitempty"`
+	Full bool `protobuf:"varint,6,opt,name=full,proto3" json:"full,omitempty"`
+	// On a full update of an active game, every event so far, for the
+	// client's log. Not to be replayed: the observation is already current.
+	History       []*Event `protobuf:"bytes,7,rep,name=history,proto3" json:"history,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4151,6 +4154,13 @@ func (x *GameUpdate) GetFull() bool {
 		return x.Full
 	}
 	return false
+}
+
+func (x *GameUpdate) GetHistory() []*Event {
+	if x != nil {
+		return x.History
+	}
+	return nil
 }
 
 type PlayedCard struct {
@@ -4933,7 +4943,7 @@ const file_cribbage_v1_cribbage_proto_rawDesc = "" +
 	"\x04mine\x18\x01 \x03(\v2\x18.cribbage.v1.GameSummaryR\x04mine\x12,\n" +
 	"\x04open\x18\x02 \x03(\v2\x18.cribbage.v1.GameSummaryR\x04open\x120\n" +
 	"\x06recent\x18\x03 \x03(\v2\x18.cribbage.v1.GameSummaryR\x06recent\x12-\n" +
-	"\ainvites\x18\x04 \x03(\v2\x13.cribbage.v1.InviteR\ainvites\"\xf3\x01\n" +
+	"\ainvites\x18\x04 \x03(\v2\x13.cribbage.v1.InviteR\ainvites\"\xa1\x02\n" +
 	"\n" +
 	"GameUpdate\x12,\n" +
 	"\x04game\x18\x01 \x01(\v2\x18.cribbage.v1.GameSummaryR\x04game\x12\x10\n" +
@@ -4941,7 +4951,8 @@ const file_cribbage_v1_cribbage_proto_rawDesc = "" +
 	"\vobservation\x18\x03 \x01(\v2\x18.cribbage.v1.ObservationR\vobservation\x12*\n" +
 	"\x06events\x18\x04 \x03(\v2\x12.cribbage.v1.EventR\x06events\x12)\n" +
 	"\x05legal\x18\x05 \x03(\v2\x13.cribbage.v1.ActionR\x05legal\x12\x12\n" +
-	"\x04full\x18\x06 \x01(\bR\x04full\"4\n" +
+	"\x04full\x18\x06 \x01(\bR\x04full\x12,\n" +
+	"\ahistory\x18\a \x03(\v2\x12.cribbage.v1.EventR\ahistory\"4\n" +
 	"\n" +
 	"PlayedCard\x12\x12\n" +
 	"\x04card\x18\x01 \x01(\rR\x04card\x12\x12\n" +
@@ -5203,17 +5214,18 @@ var file_cribbage_v1_cribbage_proto_depIdxs = []int32{
 	62, // 66: cribbage.v1.GameUpdate.observation:type_name -> cribbage.v1.Observation
 	66, // 67: cribbage.v1.GameUpdate.events:type_name -> cribbage.v1.Event
 	63, // 68: cribbage.v1.GameUpdate.legal:type_name -> cribbage.v1.Action
-	3,  // 69: cribbage.v1.Observation.phase:type_name -> cribbage.v1.Phase
-	61, // 70: cribbage.v1.Observation.played:type_name -> cribbage.v1.PlayedCard
-	4,  // 71: cribbage.v1.Action.kind:type_name -> cribbage.v1.ActionKind
-	5,  // 72: cribbage.v1.Event.kind:type_name -> cribbage.v1.EventKind
-	64, // 73: cribbage.v1.Event.peg:type_name -> cribbage.v1.PegScore
-	65, // 74: cribbage.v1.Event.show:type_name -> cribbage.v1.ShowScore
-	75, // [75:75] is the sub-list for method output_type
-	75, // [75:75] is the sub-list for method input_type
-	75, // [75:75] is the sub-list for extension type_name
-	75, // [75:75] is the sub-list for extension extendee
-	0,  // [0:75] is the sub-list for field type_name
+	66, // 69: cribbage.v1.GameUpdate.history:type_name -> cribbage.v1.Event
+	3,  // 70: cribbage.v1.Observation.phase:type_name -> cribbage.v1.Phase
+	61, // 71: cribbage.v1.Observation.played:type_name -> cribbage.v1.PlayedCard
+	4,  // 72: cribbage.v1.Action.kind:type_name -> cribbage.v1.ActionKind
+	5,  // 73: cribbage.v1.Event.kind:type_name -> cribbage.v1.EventKind
+	64, // 74: cribbage.v1.Event.peg:type_name -> cribbage.v1.PegScore
+	65, // 75: cribbage.v1.Event.show:type_name -> cribbage.v1.ShowScore
+	76, // [76:76] is the sub-list for method output_type
+	76, // [76:76] is the sub-list for method input_type
+	76, // [76:76] is the sub-list for extension type_name
+	76, // [76:76] is the sub-list for extension extendee
+	0,  // [0:76] is the sub-list for field type_name
 }
 
 func init() { file_cribbage_v1_cribbage_proto_init() }
