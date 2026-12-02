@@ -76,6 +76,10 @@ public partial class Main : Control
         {
             settings.Theme = opts.Theme;
         }
+        if (opts.Board != null)
+        {
+            settings.Board = opts.Board;
+        }
         Style.Use(settings.Theme);
         Sfx.Init(this);
         UpdateSound();
@@ -900,6 +904,21 @@ public partial class Main : Control
         };
         row.AddChild(themes);
         box.AddChild(row);
+        var boardRow = new HBoxContainer();
+        boardRow.AddThemeConstantOverride("separation", 10);
+        boardRow.AddChild(Style.Label("Board"));
+        var styles = new OptionButton();
+        styles.AddItem("Serpentine");
+        styles.AddItem("Long track");
+        styles.Selected = settings.Board == "long" ? 1 : 0;
+        styles.ItemSelected += i =>
+        {
+            settings.Board = i == 1 ? "long" : "serpentine";
+            pop.Hide();
+            Restyle();
+        };
+        boardRow.AddChild(styles);
+        box.AddChild(boardRow);
         var rapid = new CheckBox { Text = "Rapid play (no animation or sound)", ButtonPressed = settings.Rapid };
         rapid.Toggled += on =>
         {
@@ -964,10 +983,8 @@ public partial class Main : Control
         resignButton = Style.Button("Resign", ConfirmResign);
         top.AddChild(resignButton);
 
-        var boardRow = new CenterContainer();
-        board = new Board();
-        boardRow.AddChild(board);
-        box.AddChild(boardRow);
+        board = new Board(settings.Board);
+        box.AddChild(board);
 
         var mid = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         mid.AddThemeConstantOverride("separation", 20);
@@ -1207,7 +1224,7 @@ public partial class Main : Control
         meName.Text = me != null ? $"{me.Nickname}  ·  you" : "You";
         oppScore.Text = v.Scores[opp].ToString();
         meScore.Text = v.Scores[meSeat].ToString();
-        board.Set(g.GameId, meSeat, v.Scores, v.Trail, animate);
+        board.Set(g.GameId, meSeat, v.Scores, v.Trail, "You", theirName, animate);
         phaseLabel.Text = finished ? "Game over" : g.Status == GameStatus.Waiting ? "Waiting" :
             v.HandNumber > 0 ? $"Hand {v.HandNumber} · {(v.Showing ? "The show" : v.Phase == Phase.Pegging ? "Pegging" : "Discard")}" : "";
         resignButton.Text = g.Status == GameStatus.Waiting ? "Cancel game" : "Resign";

@@ -9,7 +9,7 @@ public sealed record Palette(
     Color Accent, Color AccentInk, Color Mine, Color MineInk, Color Theirs, Color TheirsInk,
     Color Button, Color ButtonHover,
     Color Wood, Color WoodDark, Color Hole, Color BoardInk, Color Back, Color BackEdge,
-    Color PegRing, Color PegEdge);
+    Color PegRing, Color PegEdge, Color Groove, Color WoodGrain, Color Skunk);
 
 // Style holds the current palette and builds the theme and common controls.
 public static class Style
@@ -20,20 +20,20 @@ public static class Style
             new("#0d2a1d"), new("#1d5c3b"), new("#10261b"), new("#2f6d4a"), new("#eaf5ec"), new("#a9cdb3"),
             new("#e8c547"), new("#3a2a00"), new("#e8c547"), new("#3a2a00"), new("#d8483e"), new("#ffffff"),
             new("#24533a"), new("#2d6847"),
-            new("#6b4423"), new("#4a2e17"), new("#2a170a"), new("#f8e9cc"), new("#7a1f2b"), new("#f3e6c8"),
-            new("#fff4d6"), new("#1a0f06")),
+            new("#9a6634"), new("#6e4521"), new("#2a170a"), new("#f8e9cc"), new("#7a1f2b"), new("#f3e6c8"),
+            new("#fff4d6"), new("#1a0f06"), new("#00000038"), new("#00000014"), new("#ff6b57")),
         new("parchment", "Parchment",
             new("#e9e1cf"), new("#f4efe4"), new("#fffdf8"), new("#ddd3bf"), new("#23201b"), new("#7b7366"),
             new("#2e6b3f"), new("#ffffff"), new("#2e6b3f"), new("#ffffff"), new("#c0262d"), new("#ffffff"),
             new("#fffdf8"), new("#efe7d6"),
-            new("#c89a64"), new("#8a5a2b"), new("#5b3a1a"), new("#4a2f12"), new("#2e6b3f"), new("#ffffff"),
-            new("#ffffff"), new("#2b1a08")),
+            new("#e2c290"), new("#c99c62"), new("#5b3a1a"), new("#4a2f12"), new("#2e6b3f"), new("#ffffff"),
+            new("#ffffff"), new("#2b1a08"), new("#6b3f1226"), new("#6b3f1210"), new("#c0262d")),
         new("midnight", "Midnight",
             new("#0f131b"), new("#111824"), new("#141a24"), new("#263041"), new("#e6edf3"), new("#8b98a9"),
             new("#5eead4"), new("#062a25"), new("#38bdf8"), new("#04202e"), new("#f472b6"), new("#2e0619"),
             new("#1b2330"), new("#263041"),
             new("#1b2433"), new("#131a26"), new("#05070b"), new("#8b98a9"), new("#1e2a4a"), new("#c8d0dc"),
-            new("#e6edf3"), new("#000000")),
+            new("#e6edf3"), new("#000000"), new("#00000055"), new("#ffffff05"), new("#fb7185")),
     };
 
     public static Palette P { get; private set; } = Palettes[0];
