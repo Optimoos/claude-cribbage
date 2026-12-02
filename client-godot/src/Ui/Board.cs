@@ -107,23 +107,32 @@ public partial class Board : Control
                 var at = a.Lerp(b, hop[s]) + new Vector2(0, -18 * Mathf.Sin(hop[s] * Mathf.Pi));
                 if (back[s] != score[s])
                 {
-                    Peg(Hole(s, back[s]), c.Darkened(0.25f));
+                    Peg(Hole(s, back[s]), c, Trail);
                 }
                 Peg(at, c);
                 continue;
             }
             if (back[s] != score[s])
             {
-                Peg(Hole(s, back[s]), c.Darkened(0.25f));
+                Peg(Hole(s, back[s]), c, Trail);
             }
             Peg(Hole(s, score[s]), c);
         }
     }
 
-    void Peg(Vector2 at, Color c)
+    // The trailing peg is drawn smaller rather than darker, so it stays as
+    // easy to find as the front one.
+    const float Trail = .74f;
+
+    // Peg draws a peg in the seat's colour inside a light ring and a dark
+    // edge, which set it off from the wood and the holes in every theme.
+    void Peg(Vector2 at, Color c, float scale = 1)
     {
-        DrawCircle(at + new Vector2(1, 1.5f), 5.5f, new Color(0, 0, 0, 0.4f));
-        DrawCircle(at, 5.5f, c);
-        DrawCircle(at + new Vector2(-1.5f, -1.5f), 1.8f, c.Lightened(0.5f));
+        var p = Style.P;
+        DrawCircle(at + new Vector2(1, 1.5f) * scale, 7.2f * scale, new Color(0, 0, 0, 0.35f));
+        DrawCircle(at, 7.2f * scale, p.PegEdge);
+        DrawCircle(at, 6.2f * scale, p.PegRing);
+        DrawCircle(at, 4.7f * scale, c);
+        DrawCircle(at + new Vector2(-1.4f, -1.4f) * scale, 1.5f * scale, c.Lightened(0.5f));
     }
 }
