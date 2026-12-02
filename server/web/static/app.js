@@ -400,7 +400,7 @@ const Board = (() => {
     }
 
     return {
-      viewBox: upright ? '0 0 200 975' : '0 0 1020 200', pegR: 7, draw,
+      viewBox: upright ? '0 0 200 975' : '0 0 1020 200', pegR: 8.5, draw,
       xy: (k, s, pegIdx) => map(...hole(lane[k], Math.min(s, 121), pegIdx)),
     };
   };
@@ -490,6 +490,7 @@ const Board = (() => {
     for (const k of ['opp', 'me']) {
       for (let i = 0; i < 2; i++) {
         const g = el('g', { class: `peg ${k}` }, svg);
+        el('circle', { class: 'edge', r: style.pegR + 1.3 }, g);
         el('circle', { class: 'body', r: style.pegR }, g);
         el('circle', { class: 'shine', r: style.pegR * .29, cx: -style.pegR / 3, cy: -style.pegR / 3 }, g);
         pegs[k].push(g);
@@ -1992,6 +1993,7 @@ function renderTable(animate = false) {
   // Middle: pegging, or the show.
   const showing = v.shows.length > 0 && (v.phase === 'SHOW' || v.phase === 'PHASE_DISCARD' || finished);
   $('show').hidden = !showing;
+  document.querySelector('#table .felt').classList.toggle('showing', showing);
   $('sequence').hidden = showing;
   $('earlier').hidden = showing;
   $('count').textContent = showing || v.phase !== 'PHASE_PEGGING' ? '' : v.count;
