@@ -550,6 +550,12 @@ func (g *game) publish(events []*pb.Event, replies ...reply) {
 	}
 }
 
+// maxHistory is how many of the latest events a full update carries.
+// shortcut: long games lose their first hand or so from the log; a whole
+// game's history as JSON can come near the 64 KB WebRTC message limit.
+// Page the history if the full log matters.
+const maxHistory = 250
+
 func (g *game) updateFor(p int, events []*pb.Event, full bool) *pb.GameUpdate {
 	u := &pb.GameUpdate{Game: g.summaryFor(g.seats[p].userID), Seq: g.seq, Events: events, Full: full}
 	if g.eng != nil {
@@ -559,7 +565,7 @@ func (g *game) updateFor(p int, events []*pb.Event, full bool) *pb.GameUpdate {
 			g.legal = g.eng.AppendLegal(p, g.legal[:0])
 			u.Legal = protocol.ActionsToPB(g.legal)
 			if full {
-				u.History = g.history
+				u.History = g.history[max(0, len(g.history)-maxHistory):]
 			}
 		}
 	}
