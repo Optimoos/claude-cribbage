@@ -55,7 +55,7 @@ public partial class Main : Control
     Label oppName = null!, oppScore = null!, meName = null!, meScore = null!, prompt = null!, cribLabel = null!,
         countLabel = null!, phaseLabel = null!;
     HBoxContainer oppHand = null!, cribCards = null!, sequence = null!, earlier = null!, myHand = null!, starterSlot = null!;
-    VBoxContainer shows = null!;
+    HBoxContainer shows = null!;
     Board board = null!;
     Button discardButton = null!, resignButton = null!;
     RichTextLabel log = null!;
@@ -75,6 +75,10 @@ public partial class Main : Control
         if (opts.Theme != null)
         {
             settings.Theme = opts.Theme;
+        }
+        if (opts.Board != null)
+        {
+            settings.Board = opts.Board;
         }
         Style.Use(settings.Theme);
         Sfx.Init(this);
@@ -900,6 +904,21 @@ public partial class Main : Control
         };
         row.AddChild(themes);
         box.AddChild(row);
+        var boardRow = new HBoxContainer();
+        boardRow.AddThemeConstantOverride("separation", 10);
+        boardRow.AddChild(Style.Label("Board"));
+        var styles = new OptionButton();
+        styles.AddItem("Serpentine");
+        styles.AddItem("Long track");
+        styles.Selected = settings.Board == "long" ? 1 : 0;
+        styles.ItemSelected += i =>
+        {
+            settings.Board = i == 1 ? "long" : "serpentine";
+            pop.Hide();
+            Restyle();
+        };
+        boardRow.AddChild(styles);
+        box.AddChild(boardRow);
         var rapid = new CheckBox { Text = "Rapid play (no animation or sound)", ButtonPressed = settings.Rapid };
         rapid.Toggled += on =>
         {
@@ -961,11 +980,11 @@ public partial class Main : Control
         top.AddChild(Style.Expand());
         phaseLabel = Style.Label("", 14, Style.P.Muted);
         top.AddChild(phaseLabel);
+        resignButton = Style.Button("Resign", ConfirmResign);
+        top.AddChild(resignButton);
 
-        var boardRow = new CenterContainer();
-        board = new Board();
-        boardRow.AddChild(board);
-        box.AddChild(boardRow);
+        board = new Board(settings.Board);
+        box.AddChild(board);
 
         var mid = new HBoxContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
         mid.AddThemeConstantOverride("separation", 20);
@@ -985,8 +1004,10 @@ public partial class Main : Control
         center.AddChild(sequence);
         earlier = Fan(-18);
         center.AddChild(earlier);
-        shows = new VBoxContainer();
-        shows.AddThemeConstantOverride("separation", 6);
+        // The show's hands and crib sit side by side, so a whole hand fits
+        // on screen with the log beside it.
+        shows = new HBoxContainer();
+        shows.AddThemeConstantOverride("separation", 8);
         center.AddChild(shows);
         mid.AddChild(center);
 
@@ -996,26 +1017,30 @@ public partial class Main : Control
         deck.AddChild(starterSlot);
         mid.AddChild(deck);
 
-        var act = new HBoxContainer();
-        act.AddThemeConstantOverride("separation", 12);
-        prompt = Style.Label("", 18);
-        prompt.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        act.AddChild(prompt);
-        discardButton = Style.Primary("Discard", Discard);
-        act.AddChild(discardButton);
-        box.AddChild(act);
-
+        // Your plate, hand and prompt share one row: plate left, hand
+        // centred, prompt and Discard right.
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 12);
+        box.AddChild(row);
+        var left = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsStretchRatio = 1, Alignment = BoxContainer.AlignmentMode.Begin };
+        var plate = Plate(out meName, out meScore, Style.P.Mine);
+        plate.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        left.AddChild(plate);
+        row.AddChild(left);
         myHand = Fan(10);
         myHand.CustomMinimumSize = new Vector2(0, CardFace.Normal.Y + 20);
         myHand.Alignment = BoxContainer.AlignmentMode.Center;
-        box.AddChild(myHand);
-
-        var bottom = new HBoxContainer();
-        bottom.AddChild(Plate(out meName, out meScore, Style.P.Mine));
-        bottom.AddChild(Style.Expand());
-        resignButton = Style.Button("Resign", ConfirmResign);
-        bottom.AddChild(resignButton);
-        box.AddChild(bottom);
+        row.AddChild(myHand);
+        var act = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsStretchRatio = 1, SizeFlagsVertical = SizeFlags.ShrinkCenter };
+        act.AddThemeConstantOverride("separation", 8);
+        prompt = Style.Label("", 18);
+        prompt.HorizontalAlignment = HorizontalAlignment.Right;
+        prompt.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        act.AddChild(prompt);
+        discardButton = Style.Primary("Discard", Discard);
+        discardButton.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+        act.AddChild(discardButton);
+        row.AddChild(act);
         return box;
     }
 
@@ -1199,7 +1224,7 @@ public partial class Main : Control
         meName.Text = me != null ? $"{me.Nickname}  ·  you" : "You";
         oppScore.Text = v.Scores[opp].ToString();
         meScore.Text = v.Scores[meSeat].ToString();
-        board.Set(g.GameId, meSeat, v.Scores, v.Trail, animate);
+        board.Set(g.GameId, meSeat, v.Scores, v.Trail, "You", theirName, animate);
         phaseLabel.Text = finished ? "Game over" : g.Status == GameStatus.Waiting ? "Waiting" :
             v.HandNumber > 0 ? $"Hand {v.HandNumber} · {(v.Showing ? "The show" : v.Phase == Phase.Pegging ? "Pegging" : "Discard")}" : "";
         resignButton.Text = g.Status == GameStatus.Waiting ? "Cancel game" : "Resign";
@@ -1271,6 +1296,8 @@ public partial class Main : Control
 
         // Middle: pegging, or the show.
         var showing = v.Shows.Count > 0 && (v.Showing || v.Phase == Phase.Discard || finished);
+        // During the show your hand is empty; don't hold its row open.
+        myHand.CustomMinimumSize = new Vector2(0, showing && v.Hand.Count == 0 ? 0 : CardFace.Normal.Y + 20);
         countLabel.Text = showing ? (v.Showing ? "The show" : "Last hand") : v.Phase == Phase.Pegging ? $"Count {v.Count}" : "";
         if (animate && v.Hot)
         {
@@ -1402,34 +1429,43 @@ public partial class Main : Control
         return (box, face);
     }
 
+    // ShowRow is one hand or crib of the show, as a column: whose and the
+    // points, the cards, then how they score. It is tinted in the seat's
+    // colour.
     static Control ShowRow(GameSummary g, Event e)
     {
-        var row = new HBoxContainer();
-        row.AddThemeConstantOverride("separation", 8);
         var who = Text.SeatName(g, e.Seat);
         var whose = who == "You" ? "Your" : who + "'s";
-        var mine = e.Seat == g.Seat;
-        var label = Style.Label($"{whose} {(e.Kind == EventKind.ShowCrib ? "crib" : "hand")}", 14, mine ? Style.P.Mine : Style.P.Theirs);
-        label.CustomMinimumSize = new Vector2(120, 0);
-        row.AddChild(label);
+        var seat = e.Seat == g.Seat ? Style.P.Mine : Style.P.Theirs;
+        var panel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkBegin, CustomMinimumSize = new Vector2(200, 0) };
+        panel.AddThemeStyleboxOverride("panel", Style.Box(Style.P.Panel.Lerp(seat, 0.12f) with { A = 0.75f }, 8, seat with { A = 0.55f }));
+        var col = new VBoxContainer();
+        col.AddThemeConstantOverride("separation", 4);
+        panel.AddChild(col);
+        var head = new HBoxContainer();
+        var label = Style.Label($"{whose} {(e.Kind == EventKind.ShowCrib ? "crib" : "hand")}", 14, seat);
+        label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        head.AddChild(label);
+        head.AddChild(Style.Label($"{e.Points}", 22, seat));
+        col.AddChild(head);
+        var cards = new HBoxContainer();
+        cards.AddThemeConstantOverride("separation", 6);
         var fan = Fan(-14);
         foreach (var c in e.Cards)
         {
             fan.AddChild(new CardFace(c, CardFace.Small));
         }
-        row.AddChild(fan);
-        row.AddChild(Style.Label("+", 16, Style.P.Muted));
-        row.AddChild(new CardFace(e.Card, CardFace.Small));
-        var pts = Style.Label($"{e.Points}", 22, mine ? Style.P.Mine : Style.P.Theirs);
-        pts.CustomMinimumSize = new Vector2(30, 0);
-        pts.HorizontalAlignment = HorizontalAlignment.Right;
-        row.AddChild(pts);
+        cards.AddChild(fan);
+        var plus = Style.Label("+", 16, Style.P.Muted);
+        plus.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        cards.AddChild(plus);
+        cards.AddChild(new CardFace(e.Card, CardFace.Small));
+        col.AddChild(cards);
         var detail = Style.Label(Text.Breakdown(e.Show), 13, Style.P.Muted);
-        detail.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        detail.CustomMinimumSize = new Vector2(150, 0);
         detail.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        row.AddChild(detail);
-        return row;
+        col.AddChild(detail);
+        return panel;
     }
 
     // RenderLog appends the selected game's new log lines, starting over

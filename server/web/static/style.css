@@ -30,6 +30,8 @@
   --hole: #2a170a;
   --board-ink: #f8e9cc;
   --skunk: #ff6b57;
+  --peg-ring: #fff4d6;
+  --peg-edge: #1a0f06;
   --card: #fffdf6;
   --card-edge: #cfc3a6;
   --card-ink: #1d1d1d;
@@ -71,6 +73,8 @@
   --hole: #5b3a1a;
   --board-ink: #4a2f12;
   --skunk: #c0262d;
+  --peg-ring: #fff;
+  --peg-edge: #2b1a08;
   --card: #fff;
   --card-edge: #c9c1b0;
   --card-ink: #222;
@@ -111,6 +115,8 @@
   --hole: #05070b;
   --board-ink: #8b98a9;
   --skunk: #fb7185;
+  --peg-ring: #e6edf3;
+  --peg-edge: #000;
   --card: #f5f7fb;
   --card-edge: #c8d0dc;
   --card-ink: #111827;
@@ -245,7 +251,7 @@ main {
 .invite-row .btn { flex: none; }
 .invite-row > .btn:only-child { flex: 1; }
 .invites li { cursor: default; flex-wrap: wrap; row-gap: .3rem; background: var(--surface-2); border-color: var(--line); }
-.invites li.incoming { box-shadow: inset 3px 0 0 var(--accent); }
+.invites li.incoming { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
 /* The name gets its own line; time left and the buttons go below it. */
 .games.invites li .name { flex: 1 0 100%; white-space: normal; }
 .invites .when { color: var(--muted); font-size: .8rem; }
@@ -257,7 +263,7 @@ main {
   border: 1px solid transparent; transition: background .15s;
 }
 .games li:hover { background: var(--surface-2); }
-.games li.selected { background: var(--surface-2); border-color: var(--line); box-shadow: inset 3px 0 0 var(--accent); }
+.games li.selected { background: color-mix(in srgb, var(--accent) 10%, var(--surface-2)); border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
 .games li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .games li .score { font-variant-numeric: lining-nums tabular-nums; color: var(--muted); font-size: .9rem; }
 .games .empty-note { color: var(--muted); font-size: .85rem; cursor: default; padding-left: .2rem; }
@@ -282,7 +288,7 @@ main {
 }
 .board svg { display: block; width: 100%; height: auto; }
 .board .groove { fill: none; stroke: var(--groove); stroke-width: 14; stroke-linecap: round; stroke-linejoin: round; }
-.board .lane { fill: none; stroke-width: 20; stroke-linecap: round; stroke-linejoin: round; opacity: .38; }
+.board .lane { fill: none; stroke-width: 20; stroke-linecap: round; stroke-linejoin: round; opacity: .28; }
 .board .lane.me { stroke: var(--me); }
 .board .lane.opp { stroke: var(--opp); }
 .board .hole { fill: var(--hole); }
@@ -299,15 +305,19 @@ main {
 .board[data-style="serpentine"] .track, .board[data-style="serpentine"] .track-edge { fill: none; stroke-linecap: round; stroke-linejoin: round; }
 .board[data-style="serpentine"] .track { stroke-width: 46; }
 .board[data-style="serpentine"] .track-edge { stroke-width: 49; stroke: color-mix(in srgb, var(--board-ink) 45%, var(--wood-2)); filter: drop-shadow(0 4px 5px #0006); }
-.board[data-style="serpentine"] .lane { stroke-width: 13; opacity: .3; }
+.board[data-style="serpentine"] .lane { stroke-width: 13; opacity: .22; }
 .board[data-style="serpentine"] .name { font-size: 10px; }
 .board .num { font: italic 700 10px ui-sans-serif, system-ui, sans-serif; letter-spacing: 0; }
 .board .num.skunk-num { fill: var(--skunk); paint-order: stroke; stroke: color-mix(in srgb, var(--wood-1) 50%, var(--wood-2)); stroke-width: 4px; }
 .peg { transition: none; }
-.peg circle.body { stroke: #0007; stroke-width: 1.2; }
+/* Pegs share their lane's hue, so a light ring and a dark edge (fixed
+   screen widths, whatever the board's scale) set them off from the track.
+   The trailing peg is smaller rather than faded. */
+.peg circle.body { stroke: var(--peg-ring); stroke-width: 2.25px; vector-effect: non-scaling-stroke; }
+.peg circle.edge { fill: none; stroke: var(--peg-edge); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 .peg.me circle.body { fill: var(--me); }
 .peg.opp circle.body { fill: var(--opp); }
-.peg.trail { opacity: .62; }
+.peg.trail circle { transform: scale(.74); }
 .peg .shine { fill: #ffffff8c; }
 [data-theme="midnight"] .peg circle.body { filter: drop-shadow(0 0 4px currentColor); }
 [data-theme="midnight"] .peg.me { color: var(--me); } [data-theme="midnight"] .peg.opp { color: var(--opp); }
@@ -320,6 +330,10 @@ main {
 [data-theme="felt"] .felt { box-shadow: var(--shadow), inset 0 0 0 6px #3b2716, inset 0 0 0 7px #c9a24a66, inset 0 0 80px #0005; padding: 1.2rem; }
 [data-theme="parchment"] .felt { box-shadow: var(--shadow), inset 0 0 0 1px var(--line); }
 .seat { display: grid; gap: .5rem; }
+.seat-opp { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; }
+.seat-opp .hand-opp { min-height: 0; }
+/* During the show your hand is empty; don't hold its row open. */
+.felt.showing .hand:empty { min-height: 0; }
 .me-head { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; }
 .actions { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; margin-left: auto; }
 .prompt { font-weight: 700; }
@@ -359,7 +373,7 @@ main {
 .count:empty { visibility: hidden; }
 
 /* Cards */
-.cards { --cw: clamp(2.7rem, 9.5vw, 3.9rem); display: flex; gap: .4rem; flex-wrap: wrap; min-height: calc(var(--cw) * 1.4); align-items: flex-end; }
+.cards { --cw: clamp(2.4rem, min(9.5vw, 7dvh), 3.9rem); display: flex; gap: .4rem; flex-wrap: wrap; min-height: calc(var(--cw) * 1.4); align-items: flex-end; }
 .card {
   --cw: inherit; width: var(--cw, 3.4rem); height: calc(var(--cw, 3.4rem) * 1.4); flex: none; position: relative;
   border-radius: calc(var(--cw, 3.4rem) * .12); background: var(--card); border: 1px solid var(--card-edge);
@@ -393,32 +407,38 @@ button.card:disabled { cursor: default; }
 .seq { min-height: calc(var(--cw) * 1.4); }
 
 /* Deck with the starter turned up on top. */
-.deck { --cw: clamp(2.7rem, 9.5vw, 3.9rem); position: relative; width: calc(var(--cw) + 8px); height: calc(var(--cw) * 1.4 + 8px); }
+.deck { --cw: clamp(2.4rem, min(9.5vw, 7dvh), 3.9rem); position: relative; width: calc(var(--cw) + 8px); height: calc(var(--cw) * 1.4 + 8px); }
 .deck .card { position: absolute; left: 0; top: 0; }
 .deck .card:nth-child(1) { transform: translate(6px, 6px); }
 .deck .card:nth-child(2) { transform: translate(3px, 3px); }
 .deck .card.starter-card { transform: rotate(-4deg); }
 
 /* Crib pile: cards fanned slightly. */
-.pile { --cw: clamp(2.3rem, 8vw, 3.2rem); position: relative; width: calc(var(--cw) * 1.9); height: calc(var(--cw) * 1.4 + 6px); }
+.pile { --cw: clamp(2.1rem, min(8vw, 6dvh), 3.2rem); position: relative; width: calc(var(--cw) * 1.9); height: calc(var(--cw) * 1.4 + 6px); }
 .pile .card { position: absolute; top: 0; }
 .pile.open { width: auto; height: auto; display: flex; gap: .25rem; }
 .pile.open .card { position: relative; }
 
 /* Show results */
-.show { display: grid; gap: .45rem; }
+.show { display: grid; gap: .5rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); align-items: start; }
 .show-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .3rem .7rem;
-  padding: .45rem .55rem; border-radius: 10px; background: #0000001a; border-left: 4px solid var(--felt-line);
+  --seat: var(--felt-line);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "who tot" "mini mini" "why why";
+  align-items: center; gap: .35rem .6rem; padding: .5rem .6rem;
+  border-radius: 10px; border: 1px solid color-mix(in srgb, var(--seat) 55%, transparent);
+  background: color-mix(in srgb, var(--seat) 12%, #0000001a);
 }
-[data-theme="parchment"] .show-row { background: var(--surface); }
-.show-row.me { border-left-color: var(--me); }
-.show-row.opp { border-left-color: var(--opp); }
-.show-row .who { font-weight: 700; font-size: .85rem; }
-.show-row .mini { display: flex; gap: .2rem; align-items: center; --cw: clamp(1.8rem, 6vw, 2.3rem); grid-column: 1; flex-wrap: wrap; }
+[data-theme="parchment"] .show-row { background: color-mix(in srgb, var(--seat) 8%, var(--surface)); }
+.show-row.me { --seat: var(--me); }
+.show-row.opp { --seat: var(--opp); }
+.show-row .who { grid-area: who; font-weight: 700; font-size: .85rem; display: flex; align-items: center; gap: .4rem; min-width: 0; }
+.show-row .who::before { content: ""; flex: none; width: .55rem; height: .55rem; border-radius: 50%; background: var(--seat); }
+.show-row .mini { grid-area: mini; display: flex; gap: .2rem; align-items: center; --cw: clamp(1.7rem, min(6vw, 4.6dvh), 2.3rem); flex-wrap: wrap; }
 .show-row .mini .plus { color: var(--felt-muted); margin: 0 .15rem; font-weight: 700; }
-.show-row .tot { grid-row: 1 / span 2; grid-column: 2; font: 800 1.7rem/1 var(--display); }
-.show-row .why { grid-column: 1 / -1; font-size: .78rem; color: var(--felt-muted); }
+.show-row .tot { grid-area: tot; font: 800 1.6rem/1 var(--display); font-variant-numeric: lining-nums tabular-nums; }
+.show-row .why { grid-area: why; font-size: .78rem; color: var(--felt-muted); }
+.show.compact { gap: .4rem; }
+.show.compact .mini { --cw: clamp(1.5rem, min(5vw, 3.8dvh), 1.9rem); }
 .show-row.enter { animation: slide-in .45s ease-out both; }
 
 /* Effects */
@@ -477,7 +497,7 @@ button.card:disabled { cursor: default; }
 .log-panel summary::-webkit-details-marker { display: none; }
 .log-panel summary::before { content: "▸"; transition: transform .2s; color: var(--muted); }
 .log-panel[open] summary::before { transform: rotate(90deg); }
-.log { list-style: none; max-height: 15rem; overflow-y: auto; padding: 0 1rem .8rem; margin: 0; font-size: .88rem; scroll-behavior: smooth; }
+.log { list-style: none; max-height: 15rem; scrollbar-width: thin; scrollbar-color: var(--line) transparent; overflow-y: auto; padding: 0 1rem .8rem; margin: 0; font-size: .88rem; scroll-behavior: smooth; }
 .log li { padding: .18rem 0 .18rem .6rem; border-left: 3px solid transparent; }
 .log li.me { border-left-color: var(--me); }
 .log li.opp { border-left-color: var(--opp); }
@@ -558,13 +578,55 @@ body.has-table .lobby {
 }
 body.has-table.drawer-open .lobby { transform: none; }
 
+/* The table's parts by area, so wider screens can move them about. */
+.table { grid-template-areas: "head" "board" "felt" "log"; }
+.table-head { grid-area: head; }
+.table > .board { grid-area: board; }
+.table > .felt { grid-area: felt; }
+.table > .log-panel { grid-area: log; }
+/* The long board is wide and short; past a point, cap its height so the
+   felt still fits below it, and keep it centered. */
+.board[data-style="long"] { justify-self: center; width: min(100%, calc(26dvh * 1000 / 232 + .8rem)); }
+
 /* On a landscape screen the serpentine board stands upright in its own
    column, start at the bottom, as tall as the window. */
-.table.side-board { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto auto 1fr; column-gap: 1.2rem; align-items: start; }
-.table.side-board > * { grid-column: 2; }
-.table.side-board > .board { grid-column: 1; grid-row: 1 / -1; position: sticky; top: 4rem; }
+.table.side-board { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "board head" "board felt" "board log"; grid-template-rows: auto auto 1fr; column-gap: 1.2rem; align-items: start; }
+.table.side-board > .board { position: sticky; top: 4rem; }
 .table.side-board .board svg { width: auto; height: calc(100dvh - 7rem); min-height: 30rem; }
 .table.side-board .board .num { font-size: 12px; }
+
+/* Wide enough, and the game log moves beside the felt as a column of its
+   own, scrolling inside, so a whole hand fits on one screen. */
+@media (min-width: 1200px) {
+  body.has-table main { max-width: 1760px; }
+  .table { grid-template-columns: minmax(0, 1fr) minmax(15rem, 19rem); grid-template-areas: "head head" "board log" "felt log"; column-gap: 1rem; align-items: start; }
+  .table.side-board { grid-template-columns: auto minmax(0, 1fr) minmax(15rem, 19rem); grid-template-areas: "board head head" "board felt log"; grid-template-rows: auto 1fr; }
+  /* contain: size keeps the log's length out of the row height; it
+     stretches to the felt's height and scrolls inside. */
+  .table > .log-panel[open] { align-self: stretch; contain: size; position: relative; min-height: 12rem; }
+  .table > .log-panel[open] .log { position: absolute; inset: 2.6rem 0 0; max-height: none; }
+}
+/* Wide screens: your name, hand and prompt share one row, like the
+   opponent's, instead of stacking. */
+@media (min-width: 1200px) {
+  .seat-me { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: .8rem; }
+  .seat-me .me-head { display: contents; }
+  .seat-me .plate { grid-area: 1 / 1; }
+  .seat-me .hand { grid-area: 1 / 2; }
+  .seat-me .actions { grid-area: 1 / 3; margin-left: 0; flex-direction: column; align-items: flex-end; gap: .5rem; text-align: right; }
+}
+/* Short landscape windows (a laptop with browser chrome): tighter spacing
+   and a shorter long board, so a hand still fits without scrolling. */
+@media (min-width: 861px) and (max-height: 820px) {
+  body.has-table main { padding-top: .6rem; padding-bottom: .8rem; }
+  .table { gap: .5rem; }
+  .table-head h2 { font-size: 1.15rem; }
+  .felt, [data-theme="felt"] .felt { padding: .75rem; gap: .5rem; }
+  .zone { padding: .4rem .55rem .5rem; }
+  .zone-label { margin-bottom: .25rem; }
+  .show-row { padding: .4rem .55rem; gap: .25rem .6rem; }
+  .board[data-style="long"] { width: min(100%, calc(21dvh * 1000 / 232 + .8rem)); }
+}
 
 /* ---- Narrow screens ---------------------------------------------------- */
 @media (max-width: 860px) {
@@ -578,6 +640,8 @@ body.has-table.drawer-open .lobby { transform: none; }
   .zone-crib { grid-column: 2; grid-row: 1; flex-direction: row; justify-content: center; gap: .6rem; }
   .zone-deck .zone-label, .zone-crib .zone-label { margin: 0; writing-mode: vertical-rl; transform: rotate(180deg); }
   .zone-crib .owner { margin: 0; }
+  .zone-crib { flex-wrap: wrap; row-gap: .4rem; }
+  .seat-opp { grid-template-columns: minmax(0, 1fr) auto; }
   .plate .pts { font-size: 1.35rem; }
   .table-head h2 { font-size: 1.1rem; }
   .board { padding: .2rem; border-radius: 10px; }

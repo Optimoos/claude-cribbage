@@ -8,6 +8,7 @@ namespace Cribbage;
 //
 //	--server ws://host:8080/rtc   signaling URL (remembered)
 //	--theme felt|parchment|midnight  colour theme (remembered)
+//	--board serpentine|long       board style (remembered)
 //	--profile NAME                keep the session in a separate file, so
 //	                              several clients can run on one machine
 //	--autoplay                    play by itself, for testing (see Autoplay)
@@ -25,7 +26,7 @@ namespace Cribbage;
 //	                              a code for --user)
 public sealed class Options
 {
-    public string? Server, Theme;
+    public string? Server, Theme, Board;
     public string Profile = "default";
     public bool Autoplay;
     public string User = "", BotKey = "";
@@ -47,6 +48,7 @@ public sealed class Options
             {
                 case "--server": o.Server = Next(); break;
                 case "--theme": o.Theme = Next(); break;
+                case "--board": o.Board = Next(); break;
                 case "--profile": o.Profile = Next(); break;
                 case "--autoplay": o.Autoplay = true; break;
                 case "--user": o.User = Next(); break;
@@ -118,6 +120,13 @@ public sealed class Settings
     {
         get => (string)file.GetValue("prefs", "theme", "felt");
         set { file.SetValue("prefs", "theme", value); Save(); }
+    }
+
+    // Board is the board's style: serpentine or long, as on the web.
+    public string Board
+    {
+        get => (string)file.GetValue("prefs", "board", "serpentine");
+        set { file.SetValue("prefs", "board", value); Save(); }
     }
 
     // Rapid applies updates at once, with no animation or sound.
