@@ -640,6 +640,73 @@ IP to the new instance, and DNS needs no change.
 - **Set a budget alert** (Billing → Budgets, for example $10 a month) to
   catch anything left running.
 
+### A second site on the same instance
+
+A second, separate site (`play.example.org`, say) can share the machine
+with its own server: its own accounts, database, emails and passkeys, and
+nothing in it names the first site. Port 443 belongs to the first server,
+so the second serves HTTPS on another port and gets its certificate
+through Let's Encrypt's HTTP challenge on port 80 (`acme-http`). Players
+see the port only in the server address
+(`https://api.play.example.org:8443`); the page itself is on Pages as
+usual. Networks that allow only web traffic block the port, but they
+block WebRTC's UDP port too.
+
+Everything gets a second copy under its own name (`cribbage-play` here),
+with the same `cribbage` user:
+
+```sh
+install -d -o cribbage -g cribbage -m 0700 /var/lib/cribbage-play
+install -d -m 0755 /opt/cribbage-play /etc/cribbage-play
+install -m 0755 /opt/cribbage/cribserver /opt/cribbage/cribbage-update /opt/cribbage-play/
+install -m 0644 /opt/cribbage/expert.bin /opt/cribbage-play/
+openssl rand -hex 32 | install -m 0600 /dev/stdin /etc/cribbage-play/email-key
+install -m 0600 /dev/stdin /etc/cribbage-play/smtp-password <<< 'the-smtp-password'
+```
+
+`/etc/cribbage-play/cribserver.conf`: copy the first one and change
+
+```ini
+http = :8443
+acme-http = :80
+tls-domain = api.play.example.org
+tls-cache = /var/lib/cribbage-play/certs
+tcp = 127.0.0.1:7779
+rtc-port = 7779
+db = /var/lib/cribbage-play/cribbage.db
+backup-dir = /var/lib/cribbage-play/backups
+admin-socket = /run/cribbage-play/admin.sock
+public-url = https://play.example.org
+# and the mail account: smtp-user, mail-from (a sender on the new domain)
+```
+
+Units: copy each and replace `/etc/cribbage`, `/var/lib/cribbage`,
+`/opt/cribbage` and the unit names with the `-play` ones:
+
+- `cribbage-play.service` from `cribbage.service` (also
+  `RuntimeDirectory=cribbage-play`). Both servers share the memory: halve
+  the limits in each, e.g. `GOMEMLIMIT=320MiB`, `MemoryHigh=360M`,
+  `MemoryMax=400M` on a 1 GB machine.
+- `cribbage-play-update.service` and `.timer`: add
+  `Environment=CRIBBAGE_DIR=/opt/cribbage-play` and
+  `Environment=CRIBBAGE_SERVICE=cribbage-play`, with
+  `StateDirectory=cribbage-play-update`.
+- `cribbage-play-dns.service` and `.timer`: the new zone's ID and a token
+  for that zone only, `CRIBBAGE_DNS_NAME=api.play.example.org`,
+  `Environment=CRIBBAGE_SERVICE=cribbage-play`, and
+  `Before=cribbage-play.service`.
+- `cribbage-play-s3-backup.service` and `.timer`: its own backup directory,
+  and another S3 prefix.
+
+Open TCP 8443, TCP 80 and UDP 7779 in the security group. For the admin
+commands, `cribserver admin -socket /run/cribbage-play/admin.sock ...`.
+The page: a second Pages project as in "The web page on Cloudflare
+Pages", with `CRIBBAGE_SERVER=https://api.play.example.org:8443` and the
+new custom domain.
+
+Both names point at the same address, so anyone who looks up both can see
+they share a machine.
+
 ## Limits
 
 All built in; the numbers are in `internal/server` (`DefaultAuthLimits`,

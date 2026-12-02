@@ -57,7 +57,8 @@ func main() {
 	}
 	tcpAddr := flag.String("tcp", "127.0.0.1:7777", "TCP listen address for headless clients (unencrypted and not rate limited from localhost; keep it private)")
 	httpAddr := flag.String("http", "127.0.0.1:8080", "HTTP address for the web client and WebRTC signaling (empty disables; :8080 for other machines on the network)")
-	tlsDomain := flag.String("tls-domain", "", "serve HTTPS on the -http address (which must then be :443) with a Let's Encrypt certificate for this host name, e.g. api.cribbage.example.com; empty serves plain HTTP")
+	tlsDomain := flag.String("tls-domain", "", "serve HTTPS on the -http address (:443, or another port with -acme-http) with a Let's Encrypt certificate for this host name, e.g. api.cribbage.example.com; empty serves plain HTTP")
+	acmeHTTP := flag.String("acme-http", "", "with -tls-domain, get the certificate through Let's Encrypt's HTTP challenge on this address (e.g. :80) instead of on port 443: for a server whose -http is another port, because port 443 belongs to something else")
 	tlsCache := flag.String("tls-cache", "certs", "directory that keeps the -tls-domain certificate between restarts")
 	webDir := flag.String("web-dir", "", "serve the web client from this directory instead of the embedded copy")
 	rtcPort := flag.Int("rtc-port", 7778, "UDP port for all WebRTC traffic (0 picks a port per connection)")
@@ -157,13 +158,17 @@ func main() {
 		users, games = sq, sq
 	}
 
+	if *acmeHTTP != "" && *tlsDomain == "" {
+		fail("acme-http", errors.New("-acme-http needs -tls-domain"))
+	}
 	authSvc := &auth.Service{Store: users, BaseURL: *publicURL, Log: log}
 	if *tlsDomain != "" {
-		authSvc.StopURL = "https://" + *tlsDomain + "/api/stop"
-		authSvc.RevokeURL = "https://" + *tlsDomain + "/api/revoke"
+		api := apiURL(*tlsDomain, *httpAddr)
+		authSvc.StopURL = api + "/api/stop"
+		authSvc.RevokeURL = api + "/api/revoke"
 	}
 	if authSvc.BaseURL == "" && *tlsDomain != "" {
-		authSvc.BaseURL = "https://" + *tlsDomain + "/"
+		authSvc.BaseURL = apiURL(*tlsDomain, *httpAddr) + "/"
 	} else if authSvc.BaseURL == "" {
 		authSvc.BaseURL = localURL(*httpAddr)
 	}
@@ -293,6 +298,9 @@ func main() {
 			// connection it can take over, which HTTP/2 does not give.
 			tlsConfig = m.TLSConfig()
 			tlsConfig.NextProtos = []string{"http/1.1", acme.ALPNProto}
+			if *acmeHTTP != "" {
+				serveACMEHTTP(log, m, *acmeHTTP, fail)
+			}
 		}
 		mux := http.NewServeMux()
 		mux.Handle("/rtc", rtcAPI.Handler(func(c *rtc.Conn) { srv.ServeConn(c) }))
@@ -406,7 +414,7 @@ func main() {
 		}
 		scheme, host := "http://", displayAddr(hl.Addr())
 		if tlsConfig != nil {
-			scheme, host = "https://", *tlsDomain
+			scheme, host = "", apiURL(*tlsDomain, *httpAddr)
 			hl = tls.NewListener(hl, tlsConfig)
 		}
 		log.Info("web client", "url", scheme+host, "webrtc_udp", *rtcPort)
@@ -614,6 +622,40 @@ func localURL(httpAddr string) string {
 		host = "localhost"
 	}
 	return "http://" + net.JoinHostPort(host, port) + "/"
+}
+
+// apiURL is this server's https address when it serves tlsDomain on
+// httpAddr: the port is left out when it is 443.
+func apiURL(tlsDomain, httpAddr string) string {
+	if _, port, err := net.SplitHostPort(httpAddr); err == nil && port != "443" && port != "" {
+		return "https://" + net.JoinHostPort(tlsDomain, port)
+	}
+	return "https://" + tlsDomain
+}
+
+// serveACMEHTTP answers Let's Encrypt's HTTP-01 challenges for m on addr
+// (-acme-http), and nothing else. autocert still tries TLS-ALPN-01 first;
+// on a server off port 443 that fails, and it falls back to this.
+func serveACMEHTTP(log *slog.Logger, m *autocert.Manager, addr string, fail func(string, error)) {
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		fail("listen acme-http", err)
+	}
+	// Not a redirect to https (autocert's default): port 443 is another
+	// server's.
+	s := &http.Server{
+		Handler:           m.HTTPHandler(http.NotFoundHandler()),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		MaxHeaderBytes:    16 << 10,
+	}
+	log.Info("answering Let's Encrypt HTTP challenges", "addr", l.Addr().String())
+	go func() {
+		if err := s.Serve(l); err != nil {
+			fail("serve acme-http", err)
+		}
+	}()
 }
 
 // originsOf is the web client's host, whose pages may open signaling (none

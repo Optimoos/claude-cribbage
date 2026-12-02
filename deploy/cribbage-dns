@@ -10,10 +10,11 @@ the instance's public IPv4 address from EC2's metadata service, then:
     and players' WebRTC goes straight to it), creating the record if there
     is none;
   * makes sure public-ip in CRIBBAGE_CONF says the same, restarting the
-    game server if it changed and the server is running.
+    game server (CRIBBAGE_SERVICE, default cribbage) if it changed and the
+    server is running.
 
 Settings (environment): CLOUDFLARE_ZONE_ID, CRIBBAGE_DNS_NAME, CRIBBAGE_CONF
-(optional), and the API token in $CREDENTIALS_DIRECTORY/cloudflare-token
+(optional), CRIBBAGE_SERVICE (optional), and the API token in $CREDENTIALS_DIRECTORY/cloudflare-token
 (or CLOUDFLARE_API_TOKEN). CRIBBAGE_PUBLIC_IP overrides the address, off
 EC2 or for testing; CLOUDFLARE_API overrides the API's address, for
 testing.
@@ -129,8 +130,9 @@ def check_conf(ip):
     os.chmod(tmp, os.stat(path).st_mode & 0o777)
     os.replace(tmp, path)
     log(f"set public-ip in {path} from {current or '(none)'} to {ip}")
-    if subprocess.run(["systemctl", "is-active", "--quiet", "cribbage"]).returncode == 0:
-        subprocess.run(["systemctl", "restart", "--no-block", "cribbage"], check=True)
+    service = os.environ.get("CRIBBAGE_SERVICE", "").strip() or "cribbage"
+    if subprocess.run(["systemctl", "is-active", "--quiet", service]).returncode == 0:
+        subprocess.run(["systemctl", "restart", "--no-block", service], check=True)
         log("restarting the game server for the new address")
 
 
