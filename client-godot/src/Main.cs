@@ -38,6 +38,7 @@ public partial class Main : Control
     // Login
     Control loginView = null!;
     LineEdit serverEdit = null!, userEdit = null!;
+    Button serverUnlock = null!;
     Label loginError = null!;
     bool shownOnce;
 
@@ -68,10 +69,7 @@ public partial class Main : Control
     {
         opts = Options.Parse(OS.GetCmdlineUserArgs());
         settings = new Settings(opts.Profile);
-        if (opts.Server != null)
-        {
-            settings.Server = opts.Server;
-        }
+        settings.Server = ServerUrl(opts.Server ?? settings.Server); // fixes a saved https:// address too
         if (opts.Theme != null)
         {
             settings.Theme = opts.Theme;
@@ -164,6 +162,11 @@ public partial class Main : Control
             {
                 return; // changed while fetching
             }
+            if (body == "")
+            {
+                // Keep trying anyway: the network may just not be up yet.
+                SetStatus($"can't reach {HttpBase(url)}");
+            }
             conn = new Connection(url, ice);
             conn.Opened += OnOpen;
             conn.Closed += () =>
@@ -206,6 +209,31 @@ public partial class Main : Control
         }
         var b = ip.GetAddressBytes();
         return b.Length == 4 && (b[0] == 10 || (b[0] == 172 && (b[1] & 0xf0) == 16) || (b[0] == 192 && b[1] == 168));
+    }
+
+    // ServerUrl turns what a player types into a signaling URL: a bare
+    // host[:port] or an https:// address becomes wss://host[:port]/rtc, and
+    // http:// becomes ws:// (wss and https share port 443, so no port is added).
+    static string ServerUrl(string s)
+    {
+        s = s.Trim();
+        if (!s.Contains("://"))
+        {
+            s = "wss://" + s;
+        }
+        else if (s.StartsWith("https://", System.StringComparison.OrdinalIgnoreCase))
+        {
+            s = "wss://" + s[8..];
+        }
+        else if (s.StartsWith("http://", System.StringComparison.OrdinalIgnoreCase))
+        {
+            s = "ws://" + s[7..];
+        }
+        if (!System.Uri.TryCreate(s, System.UriKind.Absolute, out var u) || u.Scheme is not ("ws" or "wss"))
+        {
+            return s;
+        }
+        return u.AbsolutePath == "/" ? $"{u.Scheme}://{u.Authority}/rtc" : s;
     }
 
     static bool IsHttps(string? url) =>
@@ -331,6 +359,7 @@ public partial class Main : Control
     void OnOpen()
     {
         SetStatus("online");
+        LockServer(true);
         FetchBots(); // afresh on every connection: the server may have restarted with other bots
         me = null; // each connection authenticates afresh
         var token = settings.Token;
@@ -641,15 +670,62 @@ public partial class Main : Control
         RenderAll();
     }
 
-    void ChangeServer()
+    // ChangeServer switches to the server typed in the Server field, once
+    // its guessed address (ServerUrl) answers like a Cribbage server; the
+    // field keeps what was typed until then, so a typo reads as a typo.
+    // It reports whether a check is under way.
+    bool ChangeServer()
     {
-        var url = serverEdit.Text.Trim();
-        if (url == "" || url == settings.Server)
+        var typed = serverEdit.Text.Trim();
+        if (typed == "" || typed == settings.Server)
         {
-            return;
+            return false;
         }
-        settings.Server = url;
-        Connect();
+        var url = ServerUrl(typed);
+        if (!SafeServer(url))
+        {
+            LoginMessage("Use a secure (https:// or wss://) address for a server on the internet.");
+            return true;
+        }
+        LoginMessage($"Looking for a Cribbage server at {typed}…", true);
+        Fetch(HttpBase(url) + "/api/config", body =>
+        {
+            if (serverEdit.Text.Trim() != typed)
+            {
+                return; // edited while checking
+            }
+            if (!IsServerConfig(body))
+            {
+                LoginMessage($"No Cribbage server answered at {typed}. Check the address.");
+                return;
+            }
+            LoginMessage($"Found the server at {typed}.", true);
+            serverEdit.Text = url;
+            settings.Server = url;
+            Connect();
+        });
+        return true;
+    }
+
+    static bool IsServerConfig(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("iceServers", out _);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    // LockServer makes the Server field read-only, with a button to unlock
+    // it, so a working server isn't changed by accident.
+    void LockServer(bool locked)
+    {
+        serverEdit.Editable = !locked;
+        serverUnlock.Visible = locked;
     }
 
     // LoginMessage shows text under the login form: an error, or (ok) news.

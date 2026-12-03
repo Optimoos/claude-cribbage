@@ -84,6 +84,17 @@ public partial class Main
         return e;
     }
 
+    // LockIcon draws a closed padlock in white, for the theme to tint.
+    static ImageTexture LockIcon()
+    {
+        const string svg = "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'>" +
+            "<path d='M6 9V6a4 4 0 0 1 8 0v3' fill='none' stroke='#fff' stroke-width='2'/>" +
+            "<rect x='4' y='9' width='12' height='9' rx='2' fill='#fff'/></svg>";
+        var img = new Image();
+        img.LoadSvgFromString(svg);
+        return ImageTexture.CreateFromImage(img);
+    }
+
     static HBoxContainer Row(VBoxContainer box, params Control[] items)
     {
         var row = new HBoxContainer();
@@ -99,10 +110,26 @@ public partial class Main
     void BuildStart(VBoxContainer box)
     {
         box.AddChild(Wrapped("Enter your email and we'll send you a code. New players too.", 15, Style.P.Muted));
-        serverEdit = LoginField(box, "Server", "wss://host/rtc");
-        serverEdit.Text = settings.Server;
+        box.AddChild(Style.Label("Server", 14, Style.P.Muted));
+        serverEdit = new LineEdit
+        {
+            PlaceholderText = "server address, e.g. api.example.com",
+            MaxLength = 254,
+            Text = settings.Server,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+        };
         serverEdit.TextSubmitted += _ => ChangeServer();
-        serverEdit.FocusExited += ChangeServer;
+        serverEdit.FocusExited += () => ChangeServer();
+        serverUnlock = new Button { Icon = LockIcon(), Flat = true, TooltipText = "Unlock to change the server" };
+        serverUnlock.AddThemeColorOverride("icon_normal_color", Style.P.Muted);
+        serverUnlock.AddThemeColorOverride("icon_hover_color", Style.P.Ink);
+        serverUnlock.Pressed += () =>
+        {
+            LockServer(false);
+            serverEdit.GrabFocus();
+        };
+        Row(box, serverEdit, serverUnlock);
+        LockServer(conn is { IsOpen: true });
         userEdit = LoginField(box, "Email (or username)");
         userEdit.Text = settings.LastUser;
         userEdit.TextSubmitted += _ => RequestCode();
@@ -272,10 +299,13 @@ public partial class Main
     // only while the stage it was sent from is current.
     bool LoginRequest(ClientMessage m, System.Func<ServerMessage, bool> onReply)
     {
-        ChangeServer();
+        if (ChangeServer())
+        {
+            return false; // checking a new server; the message says so
+        }
         if (conn is not { IsOpen: true })
         {
-            LoginMessage(upgradeMessage != "" ? upgradeMessage : "Not connected yet…");
+            LoginMessage(upgradeMessage != "" ? upgradeMessage : $"Not connected yet: {statusText}");
             return false;
         }
         var seq = loginSeq;
