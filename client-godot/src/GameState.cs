@@ -198,7 +198,7 @@ public sealed class GameState
                     var (cards, points) = Hindsight.BestKeep(e.Cards.Concat(v.MyDiscards).ToList(), e.Card, e.Cards.ToList());
                     if (points > e.Points)
                     {
-                        v.Best = (e, cards, points);
+                        v.Best = (e, cards, points, v.MyDiscards.ToList());
                     }
                     Log.Add(new Line(points > e.Points
                         ? $"Hindsight: keeping {string.Join(" ", cards.Select(Text.Card))} would have scored {points} (you scored {e.Points})"
@@ -266,7 +266,7 @@ public sealed class View
     public readonly List<PlayedCard> Played = new();
     public int SeqStart, Count;
     public readonly List<Event> Shows = new();
-    public (Event Show, List<uint> Cards, int Points)? Best; // a better keep for my shown hand
+    public (Event Show, List<uint> Cards, int Points, List<uint> Discards)? Best; // a better keep for my shown hand, and what I threw
     public List<uint>? OppReveal, CribOpen;
     public readonly int[] Scores = new int[2], Trail = new int[2];
     public bool MustAct, Busy;

@@ -56,10 +56,23 @@ public partial class Main : Control
     Label oppName = null!, oppScore = null!, meName = null!, meScore = null!, prompt = null!, cribLabel = null!,
         countLabel = null!, phaseLabel = null!;
     HBoxContainer oppHand = null!, cribCards = null!, sequence = null!, earlier = null!, myHand = null!, starterSlot = null!;
-    HBoxContainer shows = null!;
+    HFlowContainer shows = null!;
     Board board = null!;
     Button discardButton = null!, resignButton = null!;
     RichTextLabel log = null!;
+    Control tableArea = null!, scrim = null!, logPanel = null!;
+    Button menuButton = null!, logButton = null!;
+    bool lobbyOpen, logOpen = true, wasWide = true, showingNow, snap;
+    Drawer lobbySlide = null!, logSlide = null!, scrimFade = null!;
+    Button lobbyClose = null!;
+    StyleBoxFlat lobbyDockBox = null!, lobbyFloatBox = null!, logFloatBox = null!;
+    Control scrimHint = null!, loadingView = null!;
+    Label loadingLabel = null!;
+    Drawer loadingFade = null!, tableFade = null!;
+    Tween? areaTween;
+    float areaLeft = float.NaN, areaRight = float.NaN;
+    bool listed; // the game list has come since this connection signed in
+    Control cribCol = null!, deckCol = null!;
     string? logGame;
     int logShown;
     Control bannerLayer = null!;
@@ -82,6 +95,9 @@ public partial class Main : Control
         Sfx.Init(this);
         UpdateSound();
         GetWindow().Title = "Cribbage";
+        GetWindow().MinSize = (Vector2I)(new Vector2(660, 640) * DisplayServer.ScreenGetScale());
+        GetWindow().SizeChanged += Rescale;
+        Rescale();
         BuildUi();
         ShowLogin(false);
         Connect();
@@ -362,6 +378,7 @@ public partial class Main : Control
         LockServer(true);
         FetchBots(); // afresh on every connection: the server may have restarted with other bots
         me = null; // each connection authenticates afresh
+        listed = false;
         var token = settings.Token;
         if (token != "")
         {
@@ -430,6 +447,8 @@ public partial class Main : Control
                 SetInvites(m.Invites.Invites_, true);
                 break;
             case ServerMessage.BodyOneofCase.GameList:
+                listed = true;
+                UpdateLoading();
                 SetInvites(m.GameList.Invites, false);
                 foreach (var g in m.GameList.Mine)
                 {
@@ -569,6 +588,7 @@ public partial class Main : Control
             awaiting = false;
         }
         selected = id;
+        lobbyOpen = false;
         if (games.TryGetValue(id, out var gs) && gs.Update == null)
         {
             Send(new ClientMessage { SyncGame = new SyncGame { GameId = id } });
@@ -608,29 +628,22 @@ public partial class Main : Control
         ui.AddChild(bg);
         bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
-        var root = new HBoxContainer();
-        root.AddThemeConstantOverride("separation", 0);
-        ui.AddChild(root);
-        root.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        lobbyView = BuildLobby();
-        root.AddChild(lobbyView);
-
-        var main = new MarginContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        // The table fills the window; the lobby and log are panels over its
+        // edges. Reflow either docks a panel (pulling the table's edge in)
+        // or floats it over a scrim, as the width allows.
+        tableArea = new MarginContainer();
         foreach (var side in new[] { "left", "right", "top", "bottom" })
         {
-            main.AddThemeConstantOverride("margin_" + side, 16);
+            tableArea.AddThemeConstantOverride("margin_" + side, 16);
         }
-        root.AddChild(main);
-        var split = new HBoxContainer();
-        split.AddThemeConstantOverride("separation", 16);
-        main.AddChild(split);
+        ui.AddChild(tableArea);
+        tableArea.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         // The table, with the game-over banner over it.
-        var stack = new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        split.AddChild(stack);
+        var stack = new MarginContainer();
+        tableArea.AddChild(stack);
         tableView = BuildTable();
         stack.AddChild(tableView);
-        tableView.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         stack.GuiInput += e =>
         {
             if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true })
@@ -641,11 +654,76 @@ public partial class Main : Control
         emptyView = new CenterContainer();
         emptyView.AddChild(Style.Label("Pick an opponent to start a game.", 20, Style.P.Muted));
         stack.AddChild(emptyView);
-        emptyView.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         bannerLayer = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore };
         stack.AddChild(bannerLayer);
-        bannerLayer.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        split.AddChild(BuildLog());
+        loadingView = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+        var loadPill = new PanelContainer();
+        loadPill.AddThemeStyleboxOverride("panel", Lifted(Style.Box(Style.P.Panel, 12, Style.P.Line)));
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 12);
+        row.AddChild(new Spinner());
+        loadingLabel = Style.Label("", 18);
+        row.AddChild(loadingLabel);
+        loadPill.AddChild(row);
+        loadingView.AddChild(loadPill);
+        stack.AddChild(loadingView);
+        loadingFade = new Drawer(loadingView, (c, t) => c.Modulate = Colors.White with { A = t });
+        tableFade = new Drawer(tableView, (c, t) => c.Modulate = Colors.White with { A = t });
+
+        scrim = new ColorRect
+        {
+            Color = new Color(0, 0, 0, 0.35f),
+            Visible = false,
+            MouseDefaultCursorShape = CursorShape.PointingHand,
+            TooltipText = "Click to close",
+        };
+        scrim.GuiInput += e =>
+        {
+            if (e is InputEventMouseButton { Pressed: true })
+            {
+                CloseDrawers();
+            }
+        };
+        ui.AddChild(scrim);
+        scrim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        // Says what the dimmed table does, so closing isn't a guess.
+        scrimHint = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore };
+        var pill = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+        pill.AddThemeStyleboxOverride("panel", Style.Box(Style.P.Panel with { A = 0.9f }, 16, Style.P.Line));
+        pill.AddChild(Style.Label("Click the table or press Esc to close", 14, Style.P.Muted));
+        scrimHint.AddChild(pill);
+        scrim.AddChild(scrimHint);
+        scrimHint.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomWide);
+        scrimHint.OffsetTop = -64;
+        scrimHint.OffsetBottom = -24;
+        logFloatBox = Lifted(Style.Box(Style.P.Panel, 8, Style.P.Line.Lerp(Style.P.Ink, 0.3f), 2));
+        lobbyView = BuildLobby();
+        ui.AddChild(lobbyView);
+        lobbyView.SetAnchorsAndOffsetsPreset(LayoutPreset.LeftWide);
+        lobbyView.OffsetRight = LobbyWidth;
+        logPanel = BuildLog();
+        ui.AddChild(logPanel);
+        logPanel.SetAnchorsAndOffsetsPreset(LayoutPreset.RightWide);
+        logPanel.OffsetLeft = -LogWidth - 16;
+        logPanel.OffsetTop = 16;
+        logPanel.OffsetRight = -16;
+        logPanel.OffsetBottom = -16;
+        ui.Resized += Reflow;
+        lobbySlide = new Drawer(lobbyView, (c, t) =>
+        {
+            var x = -(1 - t) * c.Size.X;
+            c.OffsetLeft = x;
+            c.OffsetRight = x + LobbyWidth;
+        });
+        logSlide = new Drawer(logPanel, (c, t) =>
+        {
+            var x = (1 - t) * (LogWidth + 16);
+            c.OffsetLeft = x - LogWidth - 16;
+            c.OffsetRight = x - 16;
+        });
+        scrimFade = new Drawer(scrim, (c, t) => c.Modulate = Colors.White with { A = t });
+        snap = true; // a rebuilt interface (Restyle) starts in place
+        areaLeft = areaRight = float.NaN;
 
         fxLayer = new Control { MouseFilter = MouseFilterEnum.Ignore };
         ui.AddChild(fxLayer);
@@ -657,6 +735,192 @@ public partial class Main : Control
         loginView.Visible = loginShown;
         SetStatus(statusText);
         RenderBotPicks();
+        RenderTable(); // no table until a game has come: launch shows what it waits for
+    }
+
+    const float LobbyWidth = 280, LogWidth = 260;
+
+    // Rescale sizes the interface to the window, as the 1280x800 design
+    // scaled to fit, but never below the screen's own scale: a smaller
+    // window gets a narrower layout (Reflow), not smaller text.
+    void Rescale()
+    {
+        var win = GetWindow();
+        var size = (Vector2)win.Size;
+        // The floor gives way below the narrowest layout (660x640), for
+        // window managers that ignore MinSize.
+        var dpi = DisplayServer.ScreenGetScale();
+        var floor = dpi * Mathf.Min(1, Mathf.Min(size.X / (660 * dpi), size.Y / (640 * dpi)));
+        var s = Mathf.Max(Mathf.Min(size.X / 1280, size.Y / 800), floor);
+        win.ContentScaleSize = (Vector2I)(size / s);
+    }
+
+    // Reflow places the lobby and log for the current width and game, and
+    // tightens the table's card fans when it is narrow.
+    void Reflow()
+    {
+        var w = ui.Size.X;
+        var inGame = tableView.Visible;
+        var wide = w >= 1180;
+        if (wide != wasWide)
+        {
+            wasWide = wide;
+            logOpen = wide; // the log docks when there is room, and folds away when not
+        }
+        var lobbyDocked = !inGame;
+        var logShown = inGame && logOpen;
+        var logDocked = logShown && wide;
+        lobbyClose.Visible = inGame;
+        lobbyView.AddThemeStyleboxOverride("panel", inGame ? lobbyFloatBox : lobbyDockBox);
+        if (logShown && !wide)
+        {
+            logPanel.AddThemeStyleboxOverride("panel", logFloatBox);
+        }
+        else
+        {
+            logPanel.RemoveThemeStyleboxOverride("panel");
+        }
+        // The hint sits in the uncovered strip of dimmed table.
+        scrimHint.OffsetLeft = inGame && lobbyOpen ? LobbyWidth : 0;
+        scrimHint.OffsetRight = logShown && !wide ? -LogWidth - 16 : 0;
+        Drawer.Rapid = Rapid;
+        lobbySlide.To(lobbyDocked || lobbyOpen, snap);
+        logSlide.To(logShown, snap);
+        scrimFade.To(inGame && lobbyOpen || logShown && !wide, snap);
+        snap = false;
+        var left = lobbyDocked ? Mathf.Max(LobbyWidth, lobbyView.Size.X) : 0;
+        var right = logDocked ? -LogWidth - 16 : 0;
+        if (left != areaLeft || right != areaRight)
+        {
+            // The table's edges travel with the panels, so its cards and
+            // board slide over rather than jump.
+            var still = snap || Rapid || float.IsNaN(areaLeft);
+            areaLeft = left;
+            areaRight = right;
+            areaTween?.Kill();
+            if (still)
+            {
+                tableArea.OffsetLeft = left;
+                tableArea.OffsetRight = right;
+            }
+            else
+            {
+                areaTween = tableArea.CreateTween().SetParallel().SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+                areaTween.TweenProperty(tableArea, "offset_left", left, 0.2);
+                areaTween.TweenProperty(tableArea, "offset_right", right, 0.2);
+            }
+        }
+        logButton.ButtonPressed = logShown;
+        var tableWidth = w - left + right - 32;
+        var narrow = tableWidth < 900;
+        myHand.AddThemeConstantOverride("separation", narrow ? -30 : 10);
+        sequence.AddThemeConstantOverride("separation", narrow ? -44 : -28);
+        // The show's panels repeat the crib and starter: when narrow, give
+        // their columns to the panels so they sit two abreast.
+        cribCol.Visible = deckCol.Visible = !(narrow && showingNow);
+        // Below 800 tall the board gives up height first (640 tall: 120).
+        board.MaxHeight = Mathf.Clamp(ui.Size.Y - 520, 120, 200);
+    }
+
+    static StyleBoxFlat Lifted(StyleBoxFlat b)
+    {
+        b.ShadowColor = new Color(0, 0, 0, 0.6f);
+        b.ShadowSize = 28;
+        return b;
+    }
+
+    // Drawer shows and hides a panel with a 0.2 s slide or fade. apply
+    // places the panel for t, from 0 (hidden) to 1 (shown).
+    sealed class Drawer(Control node, System.Action<Control, float> apply)
+    {
+        bool shown = true;
+        float t = 1;
+        Tween? tween;
+
+        public void To(bool show, bool snap)
+        {
+            if (show == shown && tween == null)
+            {
+                if (show)
+                {
+                    apply(node, 1); // keeps its place after a resize
+                }
+                node.Visible = show;
+                return;
+            }
+            if (show == shown)
+            {
+                return; // already on its way
+            }
+            shown = show;
+            tween?.Kill();
+            tween = null;
+            node.Visible = true;
+            if (snap || Rapid)
+            {
+                t = show ? 1 : 0;
+                apply(node, t);
+                node.Visible = show;
+                return;
+            }
+            tween = node.CreateTween();
+            tween.TweenMethod(Callable.From<float>(v => { t = v; apply(node, v); }), t, show ? 1f : 0f, 0.2)
+                .SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+            tween.TweenCallback(Callable.From(() => { node.Visible = shown; tween = null; }));
+        }
+
+        // Rapid play skips the slides, as it skips other animation.
+        public static bool Rapid;
+    }
+
+    void ToggleLobby()
+    {
+        lobbyOpen = !lobbyOpen;
+        logOpen &= wasWide; // one floating panel at a time
+        Reflow();
+    }
+
+    void ToggleLog()
+    {
+        logOpen = !logOpen;
+        lobbyOpen = false;
+        Reflow();
+    }
+
+    void CloseDrawers()
+    {
+        lobbyOpen = false;
+        logOpen &= wasWide;
+        Reflow();
+    }
+
+    public override void _UnhandledInput(InputEvent e)
+    {
+        if (e.IsActionPressed("ui_cancel") && scrim.Visible)
+        {
+            CloseDrawers();
+            GetViewport().SetInputAsHandled();
+        }
+    }
+
+    // UpdateMenuBadge marks the menu button when the lobby has news:
+    // an invite for me, or my turn in another game.
+    void UpdateMenuBadge()
+    {
+        var news = invites.Any(i => i.Incoming) ||
+            games.Any(kv => kv.Key != selected && kv.Value.Game.YourTurn && kv.Value.Game.Status == GameStatus.Active);
+        menuButton.Text = news ? "☰ •" : "☰";
+        foreach (var k in new[] { "font_color", "font_hover_color" })
+        {
+            if (news)
+            {
+                menuButton.AddThemeColorOverride(k, Style.P.Accent);
+            }
+            else
+            {
+                menuButton.RemoveThemeColorOverride(k);
+            }
+        }
     }
 
     // Restyle rebuilds the interface in the current palette.
@@ -739,6 +1003,7 @@ public partial class Main : Control
     {
         loginShown = show && !opts.Autoplay;
         loginView.Visible = loginShown;
+        UpdateLoading();
         if (loginShown && !shownOnce && conn is { IsOpen: true })
         {
             // --show: open a sign-in screen once connected, for screenshots.
@@ -763,8 +1028,14 @@ public partial class Main : Control
 
     Control BuildLobby()
     {
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(250, 0) };
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(LobbyWidth, 0) };
         panel.AddThemeStyleboxOverride("panel", Style.Box(Style.P.Page, 0));
+        lobbyDockBox = Style.Box(Style.P.Page, 0);
+        // Floating over the table, the lobby is lifted off it: an edge and
+        // a shadow, so it never reads as part of the dimmed felt.
+        lobbyFloatBox = Lifted(Style.Box(Style.P.Page, 0));
+        lobbyFloatBox.BorderColor = Style.P.Line.Lerp(Style.P.Ink, 0.3f);
+        lobbyFloatBox.BorderWidthRight = 2;
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         panel.AddChild(scroll);
         var box = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -780,6 +1051,9 @@ public partial class Main : Control
         var gear = Style.Button("⚙", ShowSettings);
         gear.TooltipText = "Settings";
         title.AddChild(gear);
+        lobbyClose = Style.Button("✕", CloseDrawers);
+        lobbyClose.TooltipText = "Close (Esc)";
+        title.AddChild(lobbyClose);
         box.AddChild(title);
         var acct = new HBoxContainer();
         who = Style.Label(me != null ? $"{me.Nickname} ({me.Username})" : "", 13, Style.P.Muted);
@@ -890,6 +1164,7 @@ public partial class Main : Control
 
     void RenderInvites()
     {
+        UpdateMenuBadge();
         Clear(inviteList);
         invitesHeading.Visible = invites.Count > 0;
         foreach (var inv in invites)
@@ -1053,14 +1328,23 @@ public partial class Main : Control
         var top = new HBoxContainer();
         top.AddThemeConstantOverride("separation", 16);
         box.AddChild(top);
+        menuButton = Style.Button("☰", ToggleLobby);
+        menuButton.TooltipText = "Games, invites and settings";
+        top.AddChild(menuButton);
         top.AddChild(Plate(out oppName, out oppScore, Style.P.Theirs));
         oppHand = Fan(-30);
         top.AddChild(oppHand);
-        top.AddChild(Style.Expand());
         phaseLabel = Style.Label("", 14, Style.P.Muted);
+        phaseLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        phaseLabel.HorizontalAlignment = HorizontalAlignment.Right;
+        phaseLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         top.AddChild(phaseLabel);
         resignButton = Style.Button("Resign", ConfirmResign);
         top.AddChild(resignButton);
+        logButton = Style.Button("Log", ToggleLog);
+        logButton.ToggleMode = true;
+        logButton.TooltipText = "Show or hide the game log";
+        top.AddChild(logButton);
 
         board = new Board(settings.Board);
         box.AddChild(board);
@@ -1069,7 +1353,9 @@ public partial class Main : Control
         mid.AddThemeConstantOverride("separation", 20);
         box.AddChild(mid);
         var crib = new VBoxContainer { CustomMinimumSize = new Vector2(130, 0) };
+        cribCol = crib;
         cribLabel = Style.Label("Crib", 14, Style.P.Muted);
+        cribLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         crib.AddChild(cribLabel);
         cribCards = Fan(-30);
         crib.AddChild(cribCards);
@@ -1085,12 +1371,14 @@ public partial class Main : Control
         center.AddChild(earlier);
         // The show's hands and crib sit side by side, so a whole hand fits
         // on screen with the log beside it.
-        shows = new HBoxContainer();
-        shows.AddThemeConstantOverride("separation", 8);
+        shows = new HFlowContainer();
+        shows.AddThemeConstantOverride("h_separation", 8);
+        shows.AddThemeConstantOverride("v_separation", 8);
         center.AddChild(shows);
         mid.AddChild(center);
 
         var deck = new VBoxContainer();
+        deckCol = deck;
         deck.AddChild(Style.Label("Starter", 14, Style.P.Muted));
         starterSlot = Fan(-74);
         deck.AddChild(starterSlot);
@@ -1123,6 +1411,9 @@ public partial class Main : Control
         return box;
     }
 
+    // Clip shortens a long name to fit the table's plates and labels.
+    static string Clip(string name) => name.Length > 16 ? name[..15] + "…" : name;
+
     static HBoxContainer Fan(int separation)
     {
         var h = new HBoxContainer();
@@ -1146,10 +1437,17 @@ public partial class Main : Control
 
     Control BuildLog()
     {
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(240, 0) };
+        var panel = new PanelContainer();
         var box = new VBoxContainer();
         panel.AddChild(box);
-        box.AddChild(Heading("Game log"));
+        var head = new HBoxContainer();
+        var heading = Heading("Game log");
+        heading.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        head.AddChild(heading);
+        var close = Style.Button("✕", ToggleLog);
+        close.TooltipText = "Hide the log";
+        head.AddChild(close);
+        box.AddChild(head);
         log = new RichTextLabel
         {
             BbcodeEnabled = true,
@@ -1177,9 +1475,49 @@ public partial class Main : Control
         UpdateTitle();
     }
 
+    // UpdateLoading says what the client is waiting for, while there is
+    // nothing to play yet: the connection, signing in, or the game itself.
+    void UpdateLoading()
+    {
+        var gs = selected != null && games.TryGetValue(selected, out var s) ? s : null;
+        string? text = null;
+        if (loginShown || statusText == "out of date")
+        {
+            text = null;
+        }
+        else if (conn is not { IsOpen: true })
+        {
+            text = statusText.StartsWith("can't reach") ? "Can't reach the server. Still trying…" :
+                statusText == "reconnecting…" ? "Reconnecting to the server…" : "Connecting to the server…";
+        }
+        else if (me == null)
+        {
+            text = settings.Token != "" ? "Signing in…" : null;
+        }
+        else if (gs != null && gs.Update == null)
+        {
+            text = "Loading your game…";
+        }
+        else if (gs == null && !listed)
+        {
+            text = "Loading your games…";
+        }
+        // A reconnect keeps the table in view: it is only waiting.
+        if (text != null)
+        {
+            loadingLabel.Text = text;
+        }
+        loadingFade.To(text != null, false);
+        emptyView.Visible = gs == null && me != null && text == null;
+    }
+
     void SetStatus(string text)
     {
         statusText = text;
+        if (loadingLabel != null)
+        {
+            UpdateLoading();
+        }
         status.Text = text == "online" ? "● online" : text;
         status.AddThemeColorOverride("font_color", text == "online" ? Style.P.Mine : Style.P.Muted);
     }
@@ -1282,10 +1620,15 @@ public partial class Main : Control
     void RenderTable(bool animate = false)
     {
         var gs = selected != null && games.TryGetValue(selected, out var s) ? s : null;
-        tableView.Visible = gs != null;
-        emptyView.Visible = gs == null && me != null;
+        // A game shows once its state has come; until then, UpdateLoading
+        // says it is on its way.
+        var ready = gs is { Update: not null };
+        tableFade.To(ready, !ready);
+        UpdateLoading();
+        Reflow();
+        UpdateMenuBadge();
         RenderLog(gs);
-        if (gs == null)
+        if (gs is not { Update: not null })
         {
             Clear(bannerLayer);
             bannerFor = null;
@@ -1297,10 +1640,10 @@ public partial class Main : Control
         var opp = 1 - meSeat;
         var finished = g.Status == GameStatus.Finished;
         var oppPlayer = opp < g.Players.Count ? g.Players[opp] : null;
-        var theirName = Text.Opponent(g);
+        var theirName = Clip(Text.Opponent(g));
         oppName.Text = oppPlayer is { Bot: not "" } ? Text.BotLabel(oppPlayer.Bot) :
             oppPlayer is { UserId: not 0 } ? $"{theirName}  ·  {(oppPlayer.Connected ? "online" : "away")}" : theirName;
-        meName.Text = me != null ? $"{me.Nickname}  ·  you" : "You";
+        meName.Text = me != null ? $"{Clip(me.Nickname)}  ·  you" : "You";
         oppScore.Text = v.Scores[opp].ToString();
         meScore.Text = v.Scores[meSeat].ToString();
         board.Set(g.GameId, meSeat, v.Scores, v.Trail, "You", theirName, animate);
@@ -1375,6 +1718,11 @@ public partial class Main : Control
 
         // Middle: pegging, or the show.
         var showing = v.Shows.Count > 0 && (v.Showing || v.Phase == Phase.Discard || finished);
+        if (showing != showingNow)
+        {
+            showingNow = showing;
+            Reflow();
+        }
         // During the show your hand is empty; don't hold its row open.
         myHand.CustomMinimumSize = new Vector2(0, showing && v.Hand.Count == 0 ? 0 : CardFace.Normal.Y + 20);
         countLabel.Text = showing ? (v.Showing ? "The show" : "Last hand") : v.Phase == Phase.Pegging ? $"Count {v.Count}" : "";
@@ -1511,27 +1859,49 @@ public partial class Main : Control
     // ShowRow is one hand or crib of the show, as a column: whose and the
     // points, the cards, then how they score. It is tinted in the seat's
     // colour.
-    static Control ShowRow(GameSummary g, Event e, (Event Show, List<uint> Cards, int Points)? best)
+    static Control ShowRow(GameSummary g, Event e, (Event Show, List<uint> Cards, int Points, List<uint> Discards)? best)
     {
         var who = Text.SeatName(g, e.Seat);
         var whose = who == "You" ? "Your" : who + "'s";
         var seat = e.Seat == g.Seat ? Style.P.Mine : Style.P.Theirs;
+        var panel = ScorePanel($"{whose} {(e.Kind == EventKind.ShowCrib ? "crib" : "hand")}", e.Points, seat,
+            e.Cards, e.Card, Text.Breakdown(e.Show));
+        if (best is not { } b)
+        {
+            return panel;
+        }
+        // A better keep gets its own box under the hand: the four cards to
+        // have kept, and the two to have thrown instead.
+        var thrown = e.Cards.Concat(b.Discards).Except(b.Cards).Select(Text.Card);
+        var better = ScorePanel("Better discard", b.Points, Style.P.Accent, b.Cards, e.Card,
+            $"Throw {string.Join(" ", thrown)} instead of {string.Join(" ", b.Discards.Select(Text.Card))}");
+        var col = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkBegin };
+        col.AddThemeConstantOverride("separation", 6);
+        col.AddChild(panel);
+        col.AddChild(better);
+        return col;
+    }
+
+    // ScorePanel is one box of the show: a title and points, the four
+    // cards plus the starter, and a line of detail.
+    static Control ScorePanel(string title, int points, Color color, IEnumerable<uint> hand, uint starter, string detail)
+    {
         var panel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkBegin, CustomMinimumSize = new Vector2(200, 0) };
-        panel.AddThemeStyleboxOverride("panel", Style.Box(Style.P.Panel.Lerp(seat, 0.12f) with { A = 0.75f }, 8, seat with { A = 0.55f }));
+        panel.AddThemeStyleboxOverride("panel", Style.Box(Style.P.Panel.Lerp(color, 0.12f) with { A = 0.75f }, 8, color with { A = 0.55f }));
         var col = new VBoxContainer();
         col.AddThemeConstantOverride("separation", 4);
         panel.AddChild(col);
         var head = new HBoxContainer();
-        var label = Style.Label($"{whose} {(e.Kind == EventKind.ShowCrib ? "crib" : "hand")}", 14, seat);
+        var label = Style.Label(title, 14, color);
         label.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         head.AddChild(label);
-        head.AddChild(Style.Label($"{e.Points}", 22, seat));
+        head.AddChild(Style.Label($"{points}", 22, color));
         col.AddChild(head);
         var cards = new HBoxContainer();
         cards.AddThemeConstantOverride("separation", 6);
         var fan = Fan(-14);
-        foreach (var c in e.Cards)
+        foreach (var c in hand)
         {
             fan.AddChild(new CardFace(c, CardFace.Small));
         }
@@ -1539,24 +1909,11 @@ public partial class Main : Control
         var plus = Style.Label("+", 16, Style.P.Muted);
         plus.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         cards.AddChild(plus);
-        cards.AddChild(new CardFace(e.Card, CardFace.Small));
+        cards.AddChild(new CardFace(starter, CardFace.Small));
         col.AddChild(cards);
-        var detail = Style.Label(Text.Breakdown(e.Show), 13, Style.P.Muted);
-        detail.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        col.AddChild(detail);
-        if (best is { } b)
-        {
-            var row = new HBoxContainer();
-            row.AddThemeConstantOverride("separation", 6);
-            var lbl = Style.Label($"Best keep: {b.Points}", 13, Style.P.Muted);
-            lbl.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-            row.AddChild(lbl);
-            foreach (var c in b.Cards)
-            {
-                row.AddChild(new CardFace(c, CardFace.Small) { Missed = !e.Cards.Contains(c) });
-            }
-            col.AddChild(row);
-        }
+        var text = Style.Label(detail, 13, Style.P.Muted);
+        text.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        col.AddChild(text);
         return panel;
     }
 

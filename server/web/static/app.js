@@ -1083,7 +1083,7 @@ function applyEvent(v, e, u) {
       v.shows.push(show);
       if (!crib && mine && prefs.hindsight && v.myDiscards.length === 2) {
         const best = bestKeep([...show.cards, ...v.myDiscards], e.card, show.cards);
-        if (best.points > e.points) show.best = best;
+        if (best.points > e.points) show.best = { ...best, discards: [...v.myDiscards] };
         pushLog(g.gameId, best.points > e.points
           ? `Hindsight: keeping ${best.cards.map(cardName).join(' ')} would have scored ${best.points} (you scored ${e.points})`
           : `Hindsight: your keep was the best possible (${e.points})`, 'me');
@@ -2118,26 +2118,37 @@ function renderShow(v, me, oppName, animate) {
   box.replaceChildren();
   for (const s of v.shows) {
     const mine = s.seat === me;
-    const row = document.createElement('div');
-    row.className = `show-row ${mine ? 'me' : 'opp'}${animate && s.fresh ? ' enter' : ''}`;
     const who = `${mine ? 'Your' : `${esc(oppName)}'s`} ${s.crib ? 'crib' : 'hand'}`;
-    row.innerHTML = `<div class="who">${who}</div><div class="tot">${esc(s.points)}</div><div class="mini"></div><div class="why">${esc(breakdown(s.show))}</div>`;
-    const mini = row.querySelector('.mini');
-    s.cards.forEach(c => mini.appendChild(cardEl(c)));
-    const plus = document.createElement('span');
-    plus.className = 'plus';
-    plus.textContent = '+';
-    mini.appendChild(plus);
-    mini.appendChild(cardEl(s.starter, { classes: ['starter-card'] }));
-    if (s.best) {
-      const best = document.createElement('div');
-      best.className = 'best';
-      best.innerHTML = `<span>Best keep: ${esc(s.best.points)}</span>`;
-      s.best.cards.forEach(c => best.appendChild(cardEl(c, { classes: [s.cards.includes(c) ? '' : 'missed'] })));
-      row.appendChild(best);
+    const row = showRow(`${mine ? 'me' : 'opp'}${animate && s.fresh ? ' enter' : ''}`, who, s.points, s.cards, s.starter, breakdown(s.show));
+    if (!s.best) {
+      box.appendChild(row);
+      continue;
     }
-    box.appendChild(row);
+    // A better keep gets its own box under the hand: the four cards to
+    // have kept, and the two to have thrown instead.
+    const thrown = [...s.cards, ...s.best.discards].filter(c => !s.best.cards.includes(c));
+    const pair = document.createElement('div');
+    pair.className = 'show-pair';
+    pair.append(row, showRow(`better${animate && s.fresh ? ' enter' : ''}`, 'Better discard', s.best.points, s.best.cards, s.starter,
+      `Throw ${thrown.map(cardName).join(' ')} instead of ${s.best.discards.map(cardName).join(' ')}`));
+    box.appendChild(pair);
   }
+}
+
+// showRow is one box of the show: a title and points, the four cards
+// plus the starter, and a line of detail.
+function showRow(classes, who, points, cards, starter, why) {
+  const row = document.createElement('div');
+  row.className = `show-row ${classes}`;
+  row.innerHTML = `<div class="who">${who}</div><div class="tot">${esc(points)}</div><div class="mini"></div><div class="why">${esc(why)}</div>`;
+  const mini = row.querySelector('.mini');
+  cards.forEach(c => mini.appendChild(cardEl(c)));
+  const plus = document.createElement('span');
+  plus.className = 'plus';
+  plus.textContent = '+';
+  mini.appendChild(plus);
+  mini.appendChild(cardEl(starter, { classes: ['starter-card'] }));
+  return row;
 }
 
 function renderBanner(v, g, animate) {

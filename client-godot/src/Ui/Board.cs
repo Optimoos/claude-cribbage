@@ -17,8 +17,21 @@ namespace Cribbage.Ui;
 // before it; when a score changes the back peg leapfrogs to the new hole.
 public partial class Board : Control
 {
-    // The tallest the board is drawn, so the felt still fits below it.
-    const float MaxHeight = 200;
+    // The tallest the board is drawn, so the felt still fits below it;
+    // the table lowers it in a short window.
+    float maxHeight = 200;
+    public float MaxHeight
+    {
+        get => maxHeight;
+        set
+        {
+            if (!Mathf.IsEqualApprox(maxHeight, value))
+            {
+                maxHeight = value;
+                Layout();
+            }
+        }
+    }
 
     readonly bool serpentine;
     readonly Vector2 view;
