@@ -1,10 +1,10 @@
 #!/bin/sh
-# Builds the web client for hosting apart from the game server, on
-# Cloudflare Pages (see deploy/README.md): copies static/ to dist/, points
-# the page at the server, stamps it with the commit it was built from
-# (version.json, which open pages check to offer reloading when it
-# changes), and writes the headers the server would otherwise send
-# (_headers, which Pages reads).
+# Builds the web client for hosting apart from the game server, on a
+# Cloudflare Worker built by Workers Builds (see deploy/README.md): copies
+# static/ to dist/, points the page at the server, stamps it with the
+# commit it was built from (version.json, which open pages check to offer
+# reloading when it changes), and writes the headers the server would
+# otherwise send (_headers, which Cloudflare reads).
 #
 # CRIBBAGE_SERVER is the game server's address, e.g.
 # https://api.cribbage.example.com. Locally:
@@ -29,7 +29,7 @@ case $host in
 	;;
 esac
 
-# Pages sets CF_PAGES_COMMIT_SHA; elsewhere, the checkout's commit.
+# Pages set CF_PAGES_COMMIT_SHA; Workers Builds and others use the checkout's commit.
 version=${CF_PAGES_COMMIT_SHA:-$(git rev-parse HEAD 2>/dev/null || date +%s)}
 case $version in
 *[!A-Za-z0-9]*)

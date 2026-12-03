@@ -147,7 +147,7 @@ step:
 - **Development:** `-web-dir web/static` serves the client from disk, so edits
   show up on reload without rebuilding.
 - **Hosted apart from the server:** `web/pages-build.sh` copies the client
-  to `web/dist` for Cloudflare Pages, pointed at the server named in
+  to `web/dist` for a Cloudflare Worker, pointed at the server named in
   `CRIBBAGE_SERVER` (see deploy/README.md). The server's `/api` answers any
   origin, and the page says when it cannot reach the server.
 - **HTTPS:** `-tls-domain api.example.com -http :443` serves HTTPS with a
@@ -226,7 +226,7 @@ deploy/README.md.
 
 See [deploy/README.md](deploy/README.md): one VPS running `cribserver` under
 systemd, serving HTTPS itself (`-tls-domain`), with UDP 7778 open for
-WebRTC and the web page on Cloudflare Pages (`web/pages-build.sh`), daily
+WebRTC and the web page on Cloudflare Workers (`web/pages-build.sh`), daily
 database backups (`-backup-dir`, `-backup-every`, `-backup-keep`), rate
 limits and `-rtc-public-only`. The server stops cleanly on SIGINT or SIGTERM.
 

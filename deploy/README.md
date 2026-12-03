@@ -2,11 +2,12 @@
 
 One small Linux VPS runs the `cribserver` binary (game server, WebRTC),
 which serves HTTPS itself with a Let's Encrypt certificate. The web page is
-static files on [Cloudflare Pages](https://pages.cloudflare.com), so it
-loads even while the server is down, and says so.
+static files served by a [Cloudflare Worker](https://developers.cloudflare.com/workers/static-assets/)
+(built by Workers Builds), so it loads even while the server is down, and
+says so.
 
 ```
-browser ──HTTPS──────────────────────► Cloudflare Pages  cribbage.example.com
+browser ──HTTPS──────────────────────► Cloudflare Worker cribbage.example.com
 browser / Godot ──HTTPS, WSS (443)───► cribserver        api.cribbage.example.com
                 ──WebRTC (UDP 7778)──► cribserver
 ```
@@ -91,8 +92,8 @@ per-address limit (sign-in attempts, connections, `/api/stop`) needs the
 client's own address, which a proxy would replace with its own. The first request
 to `https://api.cribbage.example.com/api/config` fetches the certificate,
 taking a few seconds; it is kept in `/var/lib/cribbage/certs` and renewed
-by itself. Then set up the web page: see "The web page on Cloudflare
-Pages" below.
+by itself. Then set up the web page: see "The web page on Cloudflare"
+below.
 
 On AWS, GCP or Azure the public IP is NATed rather than on the interface:
 set `public-ip = <elastic/static IP>` in `cribserver.conf`, and open the same
@@ -106,30 +107,40 @@ offers on private, loopback or link-local networks, so nobody can make it
 send packets into its own network. Leave it off to play on one machine or
 a LAN.
 
-## The web page on Cloudflare Pages
+## The web page on Cloudflare
 
-The web client is static files in `server/web/static`. Pages builds it
-straight from this repository with `server/web/pages-build.sh`, which
-points the page at the server (`CRIBBAGE_SERVER`) and writes its
-Content-Security-Policy and other headers to `_headers`.
+The web client is static files in `server/web/static`, served by an
+assets-only Worker. Workers Builds builds it straight from this repository
+with `server/web/pages-build.sh` (named from when it was a Pages site),
+which points the page at the server (`CRIBBAGE_SERVER`) and writes its
+Content-Security-Policy and other headers to `_headers`, which Workers
+serves as Pages did.
 
-In the Cloudflare dashboard, Workers & Pages → Create → Pages → connect
-to Git, choose the repository, and set:
+Create the `pages` branch first (`git push origin main:pages`). In the
+Cloudflare dashboard, Workers & Pages → Create → Workers → Import a
+repository, choose this repository, and set:
 
 | Setting | Value |
 |---|---|
-| Production branch | `pages` (see "Updating") |
+| Worker name | anything, e.g. `claude-cribbage` |
+| Branch | `pages` (see "Updating") |
 | Build command | `sh pages-build.sh` |
-| Build output directory | `dist` |
+| Deploy command | `npx wrangler deploy` |
 | Root directory | `server/web` |
-| Environment variable | `CRIBBAGE_SERVER` = `https://api.cribbage.example.com` |
+| Build variable | `CRIBBAGE_SERVER` = `https://api.cribbage.example.com` |
 
-Create the `pages` branch first (`git push origin main:pages`). After
-the first deploy, under the project's Settings → Builds, set preview
-branches to **None**, so pushes to other branches do not publish clients
-that may not match the server. Then add `cribbage.example.com` under
-Custom domains. That is the address players use, and `public-url` in
+Turn off builds for other branches (previews), so pushes elsewhere do not
+publish clients that may not match the server. Then add
+`cribbage.example.com` under the Worker's Settings → Domains & Routes as a
+custom domain. That is the address players use, and `public-url` in
 `cribserver.conf`: emailed links open there, and passkeys belong to it.
+
+There is deliberately no Wrangler configuration file in the repository:
+`npx wrangler deploy` finds `dist` by itself and takes the Worker's name
+from the build, so more than one Worker can build from the same branch
+(see "A second site on the same instance"). Each build turns the Worker's
+`workers.dev` address on, which only a configuration file could prevent;
+that address shows your account's subdomain, and nothing links to it.
 
 The server still serves its embedded copy of the page at
 `https://api.cribbage.example.com`, but players should not use it:
@@ -281,7 +292,7 @@ default), with its address encrypted.
 
 The web client links to a privacy page (`/privacy.html`, also linked from
 the Godot client) saying what the server keeps. It is written for this
-server as configured here, the page on Cloudflare Pages included; if you
+server as configured here, the page on Cloudflare included; if you
 change what is kept (access logs, a third-party STUN or TURN server,
 longer backups), update
 `server/web/static/privacy.html`. Both clients have a "Report a bug" link,
@@ -307,14 +318,14 @@ GitHub builds the server; the server installs it:
 git tag server-v0.8.0 && git push origin server-v0.8.0
 # within ~5 minutes the server runs it:
 curl https://api.cribbage.example.com/api/version     # server-v0.8.0
-git push origin main:pages      # then the web page (Pages builds it in a minute or so)
+git push origin main:pages      # then the web page (Workers Builds builds it in a minute or so)
 ```
 
 The tag runs `.github/workflows/server-release.yml`: the server's tests,
 then Linux builds for arm64 and amd64 stamped with the tag, published with
 the expert bundle and a `SHA256SUMS` as a GitHub release (not marked
-"latest": the desktop clients send players to the latest release). Pages
-deploys only what is pushed to `pages`, so commits on `main` reach players
+"latest": the desktop clients send players to the latest release). The
+web page is built only from what is pushed to `pages`, so commits on `main` reach players
 when you deploy, not before; wait for `/api/version` before pushing `pages`
 when the protocol version changed.
 
@@ -518,23 +529,24 @@ aws ec2 run-instances --instance-type t4g.micro --image-id ami-... \
   --block-device-mappings 'DeviceName=/dev/xvda,Ebs={VolumeSize=8,VolumeType=gp3,DeleteOnTermination=false}'
 ```
 
-### 4. A fixed address
+### 4. The address
 
-The public IP changes every time an instance stops and starts, which would
-break DNS and WebRTC. Allocate an **Elastic IP** and associate it with the
-instance; it stays through stops. Point `api.cribbage.example.com` at it and set
-`public-ip = <the Elastic IP>` in `cribserver.conf`. (Every public IPv4
-address on AWS is billed hourly, about $3.60 a month, and an Elastic IP is
-billed while the instance is stopped too.)
+The instance's public IP changes every time it stops and starts, which
+a Spot interruption does, and both DNS and WebRTC (`public-ip`) depend on
+it. `cribbage-dns` keeps up: at boot (before the game server starts) and
+hourly, it checks that the A record for `api.cribbage.example.com` points
+at the instance's public address (from the EC2 metadata service) and is
+DNS only, and that `public-ip` in `cribserver.conf` matches; it fixes
+whichever is wrong, restarting the game server if `public-ip` changed.
+After an interruption, players reach the server again once the record's
+60-second TTL runs out.
 
-**Checking it (Cloudflare DNS).** `cribbage-dns` checks, at boot (before
-the game server starts) and hourly, that the A record for
-`api.cribbage.example.com` points at the instance's public address (from
-the EC2 metadata service) and is DNS only, and that `public-ip` in
-`cribserver.conf` matches; it fixes whichever is wrong, restarting the
-game server if `public-ip` changed. With an Elastic IP it should only ever
-confirm; it catches a record edited by mistake, or an address that
-changed because the Elastic IP was released or moved.
+An **Elastic IP** keeps the address through stops instead, so DNS never
+changes and `cribbage-dns` only ever confirms. It costs nothing more while
+the instance runs (every public IPv4 address on AWS is billed hourly,
+about $3.60 a month), but it is billed while the instance is stopped too.
+Either way, install `cribbage-dns`; with an Elastic IP, associate it with
+the instance and point the record at it first.
 
 It needs a Cloudflare API token that can edit DNS in that zone and
 nothing else: in the Cloudflare dashboard, My Profile → API Tokens →
@@ -625,15 +637,16 @@ scp cribbage-YYYYMMDD-HHMMSS.db admin@SERVER:   # then sudo mv it into /var/lib/
 ```
 
 and follow "To restore" under Backups. Then delete the empty first backup
-from `/var/lib/cribbage/backups/` and turn on the S3 job. Move the Elastic
-IP to the new instance, and DNS needs no change.
+from `/var/lib/cribbage/backups/` and turn on the S3 job. `cribbage-dns`
+points DNS at the new instance at boot (with an Elastic IP, move it to the
+new instance instead).
 
 ### Housekeeping
 
 - **To shut it down for good**, cancel the Spot request first (EC2 →
   Spot Requests → Cancel), then terminate the instance. Otherwise the
   persistent request launches a fresh, empty instance to replace it.
-  Then delete the kept volume, and release the Elastic IP, which costs
+  Then delete the kept volume, and release any Elastic IP, which costs
   money while it is not in use.
 - **You can stop and start it yourself** like any instance, for example to
   change its type.
@@ -646,22 +659,44 @@ A second, separate site (`play.example.org`, say) can share the machine
 with its own server: its own accounts, database, emails and passkeys, and
 nothing in it names the first site. Port 443 belongs to the first server,
 so the second serves HTTPS on another port and gets its certificate
-through Let's Encrypt's HTTP challenge on port 80 (`acme-http`). Players
-see the port only in the server address
-(`https://api.play.example.org:8443`); the page itself is on Pages as
-usual. Networks that allow only web traffic block the port, but they
-block WebRTC's UDP port too.
+through Let's Encrypt's HTTP challenge on port 80 (`acme-http`; the
+challenge on 443 is tried first, fails against the first server, and is
+logged once per certificate). Players see the port only in the server
+address (`https://api.play.example.org:8443`). Networks that allow only
+web traffic block the port, but they block WebRTC's UDP port too. Both
+names point at the same address, so anyone who looks up both can see they
+share a machine.
 
-Everything gets a second copy under its own name (`cribbage-play` here),
-with the same `cribbage` user:
+**Memory.** Both servers share it: on a 1 GB machine give each
+`GOMEMLIMIT=320MiB`, `MemoryHigh=360M` and `MemoryMax=400M` (a
+`systemctl edit` override, as in "Fit the server to 1 GB"). Idle, each
+uses about 35 MB; a game against the expert bot holds about 0.6 MB while
+it is in memory, so each fits a few hundred at once.
+
+**Cloudflare.** Point `api.play.example.org` at the instance (DNS only),
+and let the existing Cloudflare token edit the new zone too (My Profile →
+API Tokens → edit it → add the zone), or make a second token. For email,
+verify the new domain in SES (a subdomain such as `play.example.org`
+keeps it apart from any mail the domain already has) with its DKIM
+records. Then a second Worker as in "The web page on Cloudflare", with
+`CRIBBAGE_SERVER=https://api.play.example.org:8443` and the new custom
+domain; it builds from the same `pages` branch.
+
+Open TCP 8443, TCP 80 and UDP 7779 in the security group.
+
+**On the server**, everything gets a copy under its own name
+(`cribbage-play` here), run by the same `cribbage` user. The release
+updater replaces only the server binary and the bundle, so first copy
+the current `cribbage-dns` from this repository to `/opt/cribbage/` (older
+copies cannot restart a server other than `cribbage`):
 
 ```sh
 install -d -o cribbage -g cribbage -m 0700 /var/lib/cribbage-play
 install -d -m 0755 /opt/cribbage-play /etc/cribbage-play
-install -m 0755 /opt/cribbage/cribserver /opt/cribbage/cribbage-update /opt/cribbage-play/
+install -m 0755 /opt/cribbage/cribserver /opt/cribbage/cribbage-update /opt/cribbage/cribbage-dns /opt/cribbage-play/
 install -m 0644 /opt/cribbage/expert.bin /opt/cribbage-play/
-openssl rand -hex 32 | install -m 0600 /dev/stdin /etc/cribbage-play/email-key
-install -m 0600 /dev/stdin /etc/cribbage-play/smtp-password <<< 'the-smtp-password'
+openssl rand -hex 32 | install -m 0600 /dev/stdin /etc/cribbage-play/email-key   # keep it in a password manager too
+install -m 0600 /etc/cribbage/smtp-password /etc/cribbage-play/
 ```
 
 `/etc/cribbage-play/cribserver.conf`: copy the first one and change
@@ -675,37 +710,59 @@ tcp = 127.0.0.1:7779
 rtc-port = 7779
 db = /var/lib/cribbage-play/cribbage.db
 backup-dir = /var/lib/cribbage-play/backups
+expert = /opt/cribbage-play/expert.bin
 admin-socket = /run/cribbage-play/admin.sock
 public-url = https://play.example.org
-# and the mail account: smtp-user, mail-from (a sender on the new domain)
+mail-from = cribbage@play.example.org
 ```
 
-Units: copy each and replace `/etc/cribbage`, `/var/lib/cribbage`,
-`/opt/cribbage` and the unit names with the `-play` ones:
+Units: copy each installed one from `/etc/systemd/system` and change its
+`/etc/cribbage`, `/var/lib/cribbage` and `/opt/cribbage` paths to the
+`-play` ones. This does it, and leaves names such as
+`/var/lib/cribbage-s3-backup` alone:
 
-- `cribbage-play.service` from `cribbage.service` (also
-  `RuntimeDirectory=cribbage-play`). Both servers share the memory: halve
-  the limits in each, e.g. `GOMEMLIMIT=320MiB`, `MemoryHigh=360M`,
-  `MemoryMax=400M` on a 1 GB machine.
-- `cribbage-play-update.service` and `.timer`: add
-  `Environment=CRIBBAGE_DIR=/opt/cribbage-play` and
-  `Environment=CRIBBAGE_SERVICE=cribbage-play`, with
-  `StateDirectory=cribbage-play-update`.
-- `cribbage-play-dns.service` and `.timer`: the new zone's ID and a token
-  for that zone only, `CRIBBAGE_DNS_NAME=api.play.example.org`,
-  `Environment=CRIBBAGE_SERVICE=cribbage-play`, and
-  `Before=cribbage-play.service`.
-- `cribbage-play-s3-backup.service` and `.timer`: its own backup directory,
-  and another S3 prefix.
+```sh
+P='s#(/etc|/var/lib|/opt)/cribbage(/|$| )#\1/cribbage-play\2#g'
+sed -E "$P; s/^RuntimeDirectory=cribbage$/RuntimeDirectory=cribbage-play/" cribbage.service > cribbage-play.service
+```
 
-Open TCP 8443, TCP 80 and UDP 7779 in the security group. For the admin
-commands, `cribserver admin -socket /run/cribbage-play/admin.sock ...`.
-The page: a second Pages project as in "The web page on Cloudflare
-Pages", with `CRIBBAGE_SERVER=https://api.play.example.org:8443` and the
-new custom domain.
+then, by hand:
 
-Both names point at the same address, so anyone who looks up both can see
-they share a machine.
+- `cribbage-play.service`: the memory override above.
+- `cribbage-play-update.service` and `.timer` (the timer copied as is):
+  add `Environment=CRIBBAGE_DIR=/opt/cribbage-play` and
+  `Environment=CRIBBAGE_SERVICE=cribbage-play`, set
+  `StateDirectory=cribbage-play-update`, and order it after
+  `cribbage-play-dns.service`.
+- `cribbage-play-dns.service` and `.timer`: the new zone's ID,
+  `CRIBBAGE_DNS_NAME=api.play.example.org`,
+  `Environment=CRIBBAGE_SERVICE=cribbage-play` and
+  `Before=cribbage-play.service`. With a shared token, keep
+  `LoadCredential=cloudflare-token:/etc/cribbage/cloudflare-token`: systemd
+  reads it before the service starts, so the sandbox needs no access to
+  `/etc/cribbage`.
+- `cribbage-play-s3-backup.service` and `.timer`: keep
+  `ExecStart=/opt/cribbage/cribbage-s3-backup`, and set
+  `CRIBBAGE_S3_URL=s3://YOUR-BUCKET/backups/play/` (inside `backups/`, so
+  the instance's role may write it and the bucket's expiry rule applies),
+  `CRIBBAGE_BACKUP_DIR=/var/lib/cribbage-play/backups`,
+  `ReadOnlyPaths=/var/lib/cribbage-play`, and
+  `cribbage-play-s3-backup` for `StateDirectory` and `HOME`.
+
+Then:
+
+```sh
+systemctl daemon-reload
+systemctl enable cribbage-play-dns cribbage-play
+systemctl start cribbage-play-dns cribbage-play
+curl https://api.play.example.org:8443/api/version     # fetches the certificate
+systemctl enable --now cribbage-play-dns.timer cribbage-play-update.timer cribbage-play-s3-backup.timer
+```
+
+Its updater's first run reinstalls the current release, having no record
+of one. For the admin commands,
+`cribserver admin -socket /run/cribbage-play/admin.sock ...`. When
+restoring a backup of the first site, ignore the `play/` folder in S3.
 
 ## Limits
 
@@ -753,7 +810,7 @@ database rows, so memory follows how many people are playing right now.
 
 **Web page.** The page has a Content-Security-Policy allowing only its
 own script and stylesheet and its server, so injected markup could not
-run script. Cloudflare Pages sends it from `_headers`; the server sends
+run script. Cloudflare sends it from `_headers`; the server sends
 the same for its embedded copy.
 
 ## TURN (optional)
