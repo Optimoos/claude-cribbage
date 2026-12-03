@@ -440,6 +440,9 @@ button.card:disabled { cursor: default; }
 .show.compact { gap: .4rem; }
 .show.compact .mini { --cw: clamp(1.5rem, min(5vw, 3.8dvh), 1.9rem); }
 .show-row.enter { animation: slide-in .45s ease-out both; }
+.show-row .best { grid-column: 1 / -1; display: flex; gap: .2rem; align-items: center; flex-wrap: wrap; font-size: .78rem; color: var(--felt-muted); --cw: clamp(1.5rem, min(5vw, 3.8dvh), 1.9rem); }
+.show-row .best span { margin-right: .3rem; }
+.show-row .best .card.missed { box-shadow: 0 0 0 2px #e0b13a, 0 0 8px #e0b13a99; }
 
 /* Effects */
 .fx { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
@@ -651,7 +654,7 @@ body.has-table.drawer-open .lobby { transform: none; }
   .board .num.start { display: none; }
   #empty { display: none !important; }
   .log { max-height: 11rem; }
-  .show.compact .mini { display: none; }
+  .show.compact .mini, .show.compact .best { display: none; }
   .hand-opp, .deck, .pile { --cw: 2.4rem; }
   .hand-opp { min-height: 0; }
   .show.compact .show-row { padding: .3rem .55rem; }

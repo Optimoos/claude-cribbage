@@ -207,7 +207,7 @@ class Connection {
 
 const THEMES = { felt: '#123826', parchment: '#2f6d41', midnight: '#0b0e14' };
 const prefs = Object.assign(
-  { theme: 'felt', board: 'serpentine', rapid: matchMedia('(prefers-reduced-motion: reduce)').matches, muted: false },
+  { theme: 'felt', board: 'serpentine', rapid: matchMedia('(prefers-reduced-motion: reduce)').matches, muted: false, hindsight: false },
   (() => { try { return JSON.parse(localStorage.getItem('prefs')) || {}; } catch (e) { return {}; } })(),
 );
 if (!(prefs.theme in THEMES)) prefs.theme = 'felt';
@@ -223,6 +223,7 @@ function applyPrefs() {
   $('theme').value = prefs.theme;
   $('board-style').value = prefs.board;
   $('rapid').checked = prefs.rapid;
+  $('hindsight').checked = prefs.hindsight;
   $('mute').innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H2v6h4l5 4z"/>${prefs.muted ? '<path d="m22 9-6 6M16 9l6 6"/>' : '<path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>'}</svg>`;
   $('mute').title = prefs.muted ? 'Unmute sounds' : 'Mute sounds';
   $('mute').setAttribute('aria-pressed', String(prefs.muted));
@@ -1078,7 +1079,15 @@ function applyEvent(v, e, u) {
     case 'EVENT_KIND_SHOW_CRIB': {
       const crib = k === 'EVENT_KIND_SHOW_CRIB';
       if (v.phase !== 'SHOW') { v.phase = 'SHOW'; v.shows = []; }
-      v.shows.push({ seat: e.seat, crib, cards: e.cards || [], starter: e.card, points: e.points, show: e.show || {}, fresh: true });
+      const show = { seat: e.seat, crib, cards: e.cards || [], starter: e.card, points: e.points, show: e.show || {}, fresh: true };
+      v.shows.push(show);
+      if (!crib && mine && prefs.hindsight && v.myDiscards.length === 2) {
+        const best = bestKeep([...show.cards, ...v.myDiscards], e.card, show.cards);
+        if (best.points > e.points) show.best = best;
+        pushLog(g.gameId, best.points > e.points
+          ? `Hindsight: keeping ${best.cards.map(cardName).join(' ')} would have scored ${best.points} (you scored ${e.points})`
+          : `Hindsight: your keep was the best possible (${e.points})`, 'me');
+      }
       if (crib) v.cribOpen = e.cards || [];
       else if (!mine) v.oppReveal = e.cards || [];
       fx.label = crib ? 'crib' : 'hand';
@@ -1149,6 +1158,41 @@ function breakdown(b) {
   if (b.flush) parts.push(`flush ${b.flush}`);
   if (b.nobs) parts.push(`nobs ${b.nobs}`);
   return parts.join(', ') || 'nineteen (nothing)';
+}
+
+// handScore totals a four-card hand with the starter, as engine.ScoreHand
+// does for a hand (not a crib).
+function handScore(hand, starter) {
+  const cards = [...hand, starter], ways = Array(16).fill(0), cnt = Array(15).fill(0);
+  ways[0] = 1;
+  for (const c of cards) {
+    const v = Math.min(c % 13 + 1, 10);
+    for (let s = 15; s >= v; s--) ways[s] += ways[s - v];
+    cnt[c % 13 + 1]++;
+  }
+  let pts = 2 * ways[15];
+  for (let r = 1; r <= 13;) {
+    if (!cnt[r]) { r++; continue; }
+    const start = r;
+    let mult = 1;
+    for (; cnt[r]; r++) { pts += cnt[r] * (cnt[r] - 1); mult *= cnt[r]; }
+    if (r - start >= 3) pts += (r - start) * mult;
+  }
+  const suit = c => Math.floor(c / 13);
+  if (hand.every(c => suit(c) === suit(hand[0]))) pts += suit(starter) === suit(hand[0]) ? 5 : 4;
+  if (hand.some(c => c % 13 === 10 && suit(c) === suit(starter))) pts += 1;
+  return pts;
+}
+
+// bestKeep finds the four of six cards that score most with the starter,
+// preferring kept on a tie.
+function bestKeep(six, starter, kept) {
+  let best = { cards: kept, points: handScore(kept, starter) };
+  for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) {
+    const cards = six.filter((_, k) => k !== i && k !== j), points = handScore(cards, starter);
+    if (points > best.points) best = { cards, points };
+  }
+  return best;
 }
 
 function pegDetail(p) {
@@ -2085,6 +2129,13 @@ function renderShow(v, me, oppName, animate) {
     plus.textContent = '+';
     mini.appendChild(plus);
     mini.appendChild(cardEl(s.starter, { classes: ['starter-card'] }));
+    if (s.best) {
+      const best = document.createElement('div');
+      best.className = 'best';
+      best.innerHTML = `<span>Best keep: ${esc(s.best.points)}</span>`;
+      s.best.cards.forEach(c => best.appendChild(cardEl(c, { classes: [s.cards.includes(c) ? '' : 'missed'] })));
+      row.appendChild(best);
+    }
     box.appendChild(row);
   }
 }
@@ -2251,6 +2302,7 @@ $('rapid').onchange = () => {
   savePrefs();
   if (prefs.rapid) skipAnimation();
 };
+$('hindsight').onchange = () => { prefs.hindsight = $('hindsight').checked; savePrefs(); };
 $('mute').onclick = () => {
   prefs.muted = !prefs.muted;
   savePrefs();

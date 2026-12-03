@@ -130,7 +130,7 @@ public partial class Main
             for (var i = 0; i < u.Events.Count; i++)
             {
                 var e = u.Events[i];
-                var fx = gs.Apply(e, u);
+                var fx = gs.Apply(e, u, settings.Hindsight);
                 if (e.Seat != u.Game.Seat)
                 {
                     oppActed = true;

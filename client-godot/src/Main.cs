@@ -1006,6 +1006,9 @@ public partial class Main : Control
             }
         };
         box.AddChild(rapid);
+        var hindsight = new CheckBox { Text = "Show best keep after my hand is counted", ButtonPressed = settings.Hindsight };
+        hindsight.Toggled += on => settings.Hindsight = on;
+        box.AddChild(hindsight);
         var mute = new CheckBox { Text = "Mute sounds", ButtonPressed = settings.Muted };
         mute.Toggled += on =>
         {
@@ -1389,7 +1392,7 @@ public partial class Main : Control
         {
             foreach (var e in v.Shows)
             {
-                var row = ShowRow(g, e);
+                var row = ShowRow(g, e, v.Best is { } b && b.Show == e ? b : null);
                 shows.AddChild(row);
                 if (animate && v.FreshShows.Contains(e))
                 {
@@ -1508,7 +1511,7 @@ public partial class Main : Control
     // ShowRow is one hand or crib of the show, as a column: whose and the
     // points, the cards, then how they score. It is tinted in the seat's
     // colour.
-    static Control ShowRow(GameSummary g, Event e)
+    static Control ShowRow(GameSummary g, Event e, (Event Show, List<uint> Cards, int Points)? best)
     {
         var who = Text.SeatName(g, e.Seat);
         var whose = who == "You" ? "Your" : who + "'s";
@@ -1541,6 +1544,19 @@ public partial class Main : Control
         var detail = Style.Label(Text.Breakdown(e.Show), 13, Style.P.Muted);
         detail.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         col.AddChild(detail);
+        if (best is { } b)
+        {
+            var row = new HBoxContainer();
+            row.AddThemeConstantOverride("separation", 6);
+            var lbl = Style.Label($"Best keep: {b.Points}", 13, Style.P.Muted);
+            lbl.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            row.AddChild(lbl);
+            foreach (var c in b.Cards)
+            {
+                row.AddChild(new CardFace(c, CardFace.Small) { Missed = !e.Cards.Contains(c) });
+            }
+            col.AddChild(row);
+        }
         return panel;
     }
 

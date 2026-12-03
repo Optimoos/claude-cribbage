@@ -29,6 +29,7 @@ public partial class CardFace : Control
 
     public bool Selected { get => selected; set { selected = value; QueueRedraw(); } }
     public bool Dim { get => dim; set { dim = value; QueueRedraw(); } }
+    public bool Missed; // ringed in gold: a card I should have kept
 
     public bool Clickable
     {
@@ -122,6 +123,10 @@ public partial class CardFace : Control
             DrawString(font, rect.Position + new Vector2(7, 25), rank, HorizontalAlignment.Left, -1, 22, ink);
             DrawString(font, rect.Position + new Vector2(7, 46), suit, HorizontalAlignment.Left, -1, 20, ink);
             DrawString(font, rect.Position + new Vector2(0, 88), suit, HorizontalAlignment.Center, size.X, 44, ink);
+        }
+        if (Missed)
+        {
+            Style.Box(Colors.Transparent, radius + 2, new Color("#e0b13a"), 3).Draw(GetCanvasItem(), rect.Grow(2));
         }
         if (dim)
         {
