@@ -116,6 +116,16 @@ public partial class Main : Control
         }
     }
 
+    // Run the finalizers of dropped Godot wrappers (style boxes, tweens,
+    // input events) while the engine is still up. Left for shutdown, the
+    // .NET finalizer thread races Godot's C# teardown and aborts it
+    // ("script_bindings.is_empty()", "Leaked unsafe reference").
+    public override void _ExitTree()
+    {
+        System.GC.Collect();
+        System.GC.WaitForPendingFinalizers();
+    }
+
     public override void _Process(double delta)
     {
         conn?.Poll();
