@@ -182,6 +182,6 @@ test('with best keep on, the show logs the best four of six', async ({ page, ser
   }
   await expect(log).toHaveCount(1);
   const text = await log.textContent();
-  // A tinted best-keep row shows only when the keep could have been beaten.
-  await expect(page.locator('.show-row .best')).toHaveCount(text.includes('would have scored') ? 1 : 0);
+  // A Better discard box shows only when the keep could have been beaten.
+  await expect(page.locator('.show-row.better')).toHaveCount(text.includes('would have scored') ? 1 : 0);
 });
