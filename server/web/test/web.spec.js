@@ -1,6 +1,6 @@
 // The web client end to end: sign-in by code and by emailed link, account
-// deletion by emailed link, signing out while the server is gone, and a
-// second user signing in on the same tab, and the game log surviving a reload.
+// deletion by emailed link, signing out while the server is gone, a second
+// user signing in on the same tab, the game log surviving a reload, and best keep.
 const { test, expect } = require('./server');
 
 const linkIn = (body, kind) => new RegExp(`(https?://\\S+#${kind}=[0-9a-f]{64})`).exec(body)[1];
@@ -164,4 +164,24 @@ test('the game log comes back after a reload', async ({ page, server }) => {
   await page.reload();
   await expect(page.locator('#my-games li.selected')).toHaveCount(1);
   await expect(page.locator('#log li')).toHaveText(before);
+});
+
+test('with best keep on, the show logs the best four of six', async ({ page, server }) => {
+  await newAccount(page, server, 'ivy');
+  expect(await page.evaluate(() => handScore([4, 17, 30, 49], 43))).toBe(29); // 5♣ 5♦ 5♥ J♠ + 5♠
+  await page.evaluate(() => { prefs.rapid = prefs.hindsight = true; });
+  await page.locator('#bot-picks button.pick').first().click();
+  await page.locator('#hand button.card').nth(0).click();
+  await page.locator('#hand button.card').nth(1).click();
+  await page.locator('#discard').click();
+  const log = page.locator('#log li', { hasText: 'Hindsight:' });
+  for (let i = 0; i < 40 && !(await log.count()); i++) {
+    const card = page.locator('#hand button.card.playable').first();
+    if (await card.count()) await card.click().catch(() => {});
+    await page.waitForTimeout(150);
+  }
+  await expect(log).toHaveCount(1);
+  const text = await log.textContent();
+  // A tinted best-keep row shows only when the keep could have been beaten.
+  await expect(page.locator('.show-row .best')).toHaveCount(text.includes('would have scored') ? 1 : 0);
 });

@@ -136,6 +136,13 @@ public sealed class Settings
         set { file.SetValue("prefs", "rapid", value); Save(); }
     }
 
+    // Hindsight shows the best keep after my hand is counted.
+    public bool Hindsight
+    {
+        get => (bool)file.GetValue("prefs", "hindsight", false);
+        set { file.SetValue("prefs", "hindsight", value); Save(); }
+    }
+
     public bool Muted
     {
         get => (bool)file.GetValue("prefs", "muted", false);

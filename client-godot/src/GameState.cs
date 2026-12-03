@@ -62,7 +62,8 @@ public sealed class GameState
 
     // Apply replays one event onto the view, logs it, and returns what to
     // show for it.
-    public Fx Apply(Event e, GameUpdate u)
+    // With hindsight on, showing my hand also logs the best keep.
+    public Fx Apply(Event e, GameUpdate u, bool hindsight)
     {
         var g = u.Game;
         var v = V;
@@ -192,6 +193,17 @@ public sealed class GameState
                 }
                 v.Shows.Add(e);
                 v.FreshShows.Add(e);
+                if (!crib && mine && hindsight && v.MyDiscards.Count == 2)
+                {
+                    var (cards, points) = Hindsight.BestKeep(e.Cards.Concat(v.MyDiscards).ToList(), e.Card, e.Cards.ToList());
+                    if (points > e.Points)
+                    {
+                        v.Best = (e, cards, points);
+                    }
+                    Log.Add(new Line(points > e.Points
+                        ? $"Hindsight: keeping {string.Join(" ", cards.Select(Text.Card))} would have scored {points} (you scored {e.Points})"
+                        : $"Hindsight: your keep was the best possible ({e.Points})", 0, true, false));
+                }
                 if (crib)
                 {
                     v.CribOpen = e.Cards.ToList();
@@ -254,6 +266,7 @@ public sealed class View
     public readonly List<PlayedCard> Played = new();
     public int SeqStart, Count;
     public readonly List<Event> Shows = new();
+    public (Event Show, List<uint> Cards, int Points)? Best; // a better keep for my shown hand
     public List<uint>? OppReveal, CribOpen;
     public readonly int[] Scores = new int[2], Trail = new int[2];
     public bool MustAct, Busy;
@@ -338,5 +351,77 @@ public sealed class View
         SeqStart = o.SeqStart;
         Count = o.Count;
         MustAct = o.MustAct;
+    }
+}
+
+// Hindsight finds which four of my six cards would have scored most with
+// the starter.
+public static class Hindsight
+{
+    // Score totals a four-card hand with the starter, as engine.ScoreHand
+    // does for a hand (not a crib).
+    public static int Score(IList<uint> hand, uint starter)
+    {
+        var ways = new int[16];
+        var cnt = new int[15];
+        ways[0] = 1;
+        foreach (var c in hand.Append(starter))
+        {
+            var v = (int)System.Math.Min(c % 13 + 1, 10);
+            for (var s = 15; s >= v; s--)
+            {
+                ways[s] += ways[s - v];
+            }
+            cnt[c % 13 + 1]++;
+        }
+        var pts = 2 * ways[15];
+        for (var r = 1; r <= 13;)
+        {
+            if (cnt[r] == 0)
+            {
+                r++;
+                continue;
+            }
+            int start = r, mult = 1;
+            for (; cnt[r] > 0; r++)
+            {
+                pts += cnt[r] * (cnt[r] - 1);
+                mult *= cnt[r];
+            }
+            if (r - start >= 3)
+            {
+                pts += (r - start) * mult;
+            }
+        }
+        var suit = hand[0] / 13;
+        if (hand.All(c => c / 13 == suit))
+        {
+            pts += starter / 13 == suit ? 5 : 4;
+        }
+        if (hand.Any(c => c % 13 == 10 && c / 13 == starter / 13))
+        {
+            pts++;
+        }
+        return pts;
+    }
+
+    // BestKeep returns the best four of six with the starter, preferring
+    // kept on a tie.
+    public static (List<uint> Cards, int Points) BestKeep(List<uint> six, uint starter, List<uint> kept)
+    {
+        var best = (kept, Score(kept, starter));
+        for (var i = 0; i < 6; i++)
+        {
+            for (var j = i + 1; j < 6; j++)
+            {
+                var cards = six.Where((_, k) => k != i && k != j).ToList();
+                var points = Score(cards, starter);
+                if (points > best.Item2)
+                {
+                    best = (cards, points);
+                }
+            }
+        }
+        return best;
     }
 }
